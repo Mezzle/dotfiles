@@ -52,10 +52,9 @@
 {{- $tldrawOffline := false -}}
 {{- if hasKey . "tldrawOffline" -}}
 {{-   $tldrawOffline = .tldrawOffline -}}
-{{- else if eq .chezmoi.os "darwin" -}}
-{{-   if or (stat "/Applications/tldraw offline.app") (stat (joinPath .chezmoi.homeDir "Applications/tldraw offline.app")) -}}
-{{-     $tldrawOffline = true -}}
-{{-   end -}}
+{{- else -}}
+{{- /* The Brewfile installs the tldraw cask on macOS dev machines. */ -}}
+{{-   $tldrawOffline = and $devMachine (eq .chezmoi.os "darwin") -}}
 {{- end }}
 
 {{- /* Homebrew needs admin rights on work machines, so check only elsewhere. */ -}}
