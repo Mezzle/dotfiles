@@ -81,13 +81,6 @@ Mezzle skills and the security-review draft from `MEZZLE_SKILLS_SOURCE` (default
 all seven configured harnesses, then restores those editable links using the
 same template. Other harnesses retain the global Mezzle version.
 
-Before rollout, publish the adapted Wayfinder and its plugin manifest entry to
-Mezzle/skills, and update the editable checkout to that revision. The supplied
-adaptation is uncommitted in a local working tree; remote availability has not
-been verified. Configuring the remote source does not publish it. Verify its
-readiness roles, agent briefs and dependency rules in both the published revision
-and editable checkout before applying.
-
 For upstream refreshes, run `npx skills update -g -y`, then rerun hook 05 (for
 example with chezmoi's `--force` option on that script). Updates follow the
 global installer lock record; the next manifest install migrates an older
