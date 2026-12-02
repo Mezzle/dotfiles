@@ -12,7 +12,9 @@ if [ -d "$skills_source/.git" ]; then
   branch=$(git -C "$skills_source" branch --show-current)
   if [ -n "$default" ] && [ "$branch" = "${default#origin/}" ] \
     && [ -z "$(git -C "$skills_source" status --porcelain --untracked-files=no)" ]; then
-    git -C "$skills_source" pull --ff-only --quiet \
+    #: by default a merge silently replaces ignored local files.
+    { git -C "$skills_source" fetch --quiet \
+      && git -C "$skills_source" merge --ff-only --no-overwrite-ignore --quiet '@{upstream}'; } \
       || echo "Could not update $skills_source; linking it as it is." >&2
   else
     echo "Not updating $skills_source: not a clean checkout of its default branch." >&2

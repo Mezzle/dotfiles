@@ -186,6 +186,29 @@ def main():
         (bin_dir / 'npx').write_text(working_npx)
         run('bash', str(hooks[0]), env=hook_env)
         assert stamp.exists() and mezzle_adds() == before + 2
+        # An ignored local file that upstream starts tracking is never overwritten.
+        (editable / '.git/info/exclude').write_text('LOCAL\n')
+        (editable / 'LOCAL').write_text('mine')
+        (upstream / 'LOCAL').write_text('theirs')
+        run('git', '-C', str(upstream), 'add', 'LOCAL', env=real)
+        run('git', '-C', str(upstream), 'commit', '-qm', 'tracks LOCAL', env=real)
+        run('git', '-C', str(upstream), 'push', '-q', 'origin', 'main', env=real)
+        run('bash', str(hooks[0]), env=hook_env)
+        assert (editable / 'LOCAL').read_text() == 'mine', 'hook 04 overwrote an ignored file'
+        check()
+        # Including one inside a directory that upstream replaces with a file.
+        (editable / 'LOCAL').unlink()
+        (editable / '.git/info/exclude').write_text('dir/*.tmp\n')
+        (editable / 'dir').mkdir()
+        (editable / 'dir/mine.tmp').write_text('mine')
+        run('git', '-C', str(upstream), 'rm', '-q', 'LOCAL', env=real)
+        (upstream / 'dir').write_text('theirs')
+        run('git', '-C', str(upstream), 'add', 'dir', env=real)
+        run('git', '-C', str(upstream), 'commit', '-qm', 'adds dir', env=real)
+        run('git', '-C', str(upstream), 'push', '-q', 'origin', 'main', env=real)
+        run('bash', str(hooks[0]), env=hook_env)
+        assert (editable / 'dir/mine.tmp').read_text() == 'mine', 'hook 04 deleted an ignored file'
+        check()
         # A dirty checkout is left alone, and linking still succeeds.
         (upstream / 'NEW2').write_text('new')
         run('git', '-C', str(upstream), 'add', 'NEW2', env=real)
@@ -197,7 +220,7 @@ def main():
         assert not (editable / 'NEW2').exists(), 'hook 04 pulled into a dirty checkout'
         check()
     print('PASS: rendering, syntax, readiness, stale-owner migration, seven harnesses, '
-          'checkout fast-forward with one refresh per revision, offline and dirty-checkout fallbacks, '
+          'checkout fast-forward with one refresh per revision, offline, ignored-file and dirty-checkout fallbacks, '
           'hook ordering/reruns, editable links, and simulated source-based refresh')
 
 
