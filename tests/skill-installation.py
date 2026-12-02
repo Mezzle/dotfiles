@@ -173,13 +173,31 @@ def main():
         run('bash', str(hooks[0]), env=hook_env)
         assert mezzle_adds() == before + 1, 'refreshed skills.sh copies without a new revision'
         check()
+        # A failed skills.sh install still relinks Codex and Claude and retries next apply.
+        stamp = home / '.local/state/mezzle-skills/global-revision'
+        stamp.unlink()
+        working_npx = (bin_dir / 'npx').read_text()
+        (bin_dir / 'npx').write_text('#!/bin/sh\nexit 1\n')
+        for directory in PATHS[:2]:
+            (home / directory / 'wayfinder').unlink()
+        run('bash', str(hooks[0]), env=hook_env)
+        assert not stamp.exists()
+        check()
+        (bin_dir / 'npx').write_text(working_npx)
+        run('bash', str(hooks[0]), env=hook_env)
+        assert stamp.exists() and mezzle_adds() == before + 2
         # A dirty checkout is left alone, and linking still succeeds.
+        (upstream / 'NEW2').write_text('new')
+        run('git', '-C', str(upstream), 'add', 'NEW2', env=real)
+        run('git', '-C', str(upstream), 'commit', '-qm', 'three', env=real)
+        run('git', '-C', str(upstream), 'push', '-q', 'origin', 'main', env=real)
         (editable / 'scripts/install_skills.py').write_text(
             (editable / 'scripts/install_skills.py').read_text() + '\n')
         run('bash', str(hooks[0]), env=hook_env)
+        assert not (editable / 'NEW2').exists(), 'hook 04 pulled into a dirty checkout'
         check()
     print('PASS: rendering, syntax, readiness, stale-owner migration, seven harnesses, '
-          'checkout fast-forward with one refresh per revision, '
+          'checkout fast-forward with one refresh per revision, offline and dirty-checkout fallbacks, '
           'hook ordering/reruns, editable links, and simulated source-based refresh')
 
 

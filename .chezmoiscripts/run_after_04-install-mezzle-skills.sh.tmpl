@@ -21,9 +21,12 @@ if [ -d "$skills_source/.git" ]; then
   stamp="$HOME/.local/state/mezzle-skills/global-revision"
   head=$(git -C "$skills_source" rev-parse HEAD)
   if [ "$(cat "$stamp" 2>/dev/null || true)" != "$head" ]; then
-    add Mezzle/skills '*'
-    mkdir -p "$(dirname "$stamp")"
-    echo "$head" > "$stamp"
+    if add Mezzle/skills '*'; then
+      mkdir -p "$(dirname "$stamp")"
+      echo "$head" > "$stamp"
+    else
+      echo "Could not reinstall Mezzle/skills for other harnesses; retrying next apply." >&2
+    fi
   fi
 fi
 {{ template "install-mezzle-skills.sh" . }}
