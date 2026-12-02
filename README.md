@@ -75,14 +75,19 @@ Skills are installed by the manifest in `.chezmoiscripts`; external writing uses
 
 Mezzle/skills owns Wayfinder and file-pr. Matt Pocock's selected complementary
 skills include setup-matt-pocock-skills and triage; Wayfinder is excluded from
-that selection so its update record stays with Mezzle. Hook 04 links promoted
-Mezzle skills and the security-review draft from `MEZZLE_SKILLS_SOURCE` (default
-`~/dev/skills`) into Codex and Claude. Hook 05 installs the global manifest for
-all seven configured harnesses, then restores those editable links using the
-same template. Other harnesses retain the global Mezzle version.
+that selection so its update record stays with Mezzle. Hook 04 runs on every
+apply. It fast-forwards `MEZZLE_SKILLS_SOURCE` (default `~/dev/skills`) when that
+checkout is clean and on its default branch, and leaves it alone otherwise. When
+the checkout's revision differs from the last one installed, it reinstalls
+Mezzle/skills from GitHub for the other harnesses. It then links promoted Mezzle
+skills and the security-review draft from the checkout into Codex and Claude, so
+merged skills, including new ones, arrive with `chezmoi apply` or
+`chezmoi update`. Hook 05 installs the global manifest for all seven configured
+harnesses, then restores those editable links using the same template.
 
-For upstream refreshes, run `npx skills update -g -y`, then rerun hook 05 (for
-example with chezmoi's `--force` option on that script). Updates follow the
+Third-party skills still refresh manually: run `npx skills update -g -y`, then
+rerun hook 05 (for example with chezmoi's `--force` option on that script).
+Updates follow the
 global installer lock record; the next manifest install migrates an older
 Matt-owned Wayfinder record to Mezzle. Refreshes can replace Codex/Claude links,
 so restoring the editable links is part of the refresh procedure. Do not

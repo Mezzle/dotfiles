@@ -1,0 +1,35 @@
+{{- if .devMachine -}}
+#!/bin/bash
+set -euo pipefail
+
+# Runs on every apply, so merged Mezzle skills reach every harness without editing
+# this hook.
+{{ template "skills-add.sh" . }}
+skills_source="${MEZZLE_SKILLS_SOURCE:-$HOME/dev/skills}"
+if [ -d "$skills_source/.git" ]; then
+  # Fast-forward only a clean checkout on its default branch; leave work in progress alone.
+  default=$(git -C "$skills_source" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)
+  branch=$(git -C "$skills_source" branch --show-current)
+  if [ -n "$default" ] && [ "$branch" = "${default#origin/}" ] \
+    && [ -z "$(git -C "$skills_source" status --porcelain --untracked-files=no)" ]; then
+    #: by default a merge silently replaces ignored local files.
+    { git -C "$skills_source" fetch --quiet \
+      && git -C "$skills_source" merge --ff-only --no-overwrite-ignore --quiet '@{upstream}'; } \
+      || echo "Could not update $skills_source; linking it as it is." >&2
+  else
+    echo "Not updating $skills_source: not a clean checkout of its default branch." >&2
+  fi
+  # Other harnesses use skills.sh copies from GitHub. Refresh them once per new revision.
+  stamp="$HOME/.local/state/mezzle-skills/global-revision"
+  head=$(git -C "$skills_source" rev-parse HEAD)
+  if [ "$(cat "$stamp" 2>/dev/null || true)" != "$head" ]; then
+    if add Mezzle/skills '*'; then
+      mkdir -p "$(dirname "$stamp")"
+      echo "$head" > "$stamp"
+    else
+      echo "Could not reinstall Mezzle/skills for other harnesses; retrying next apply." >&2
+    fi
+  fi
+fi
+{{ template "install-mezzle-skills.sh" . }}
+{{- end }}

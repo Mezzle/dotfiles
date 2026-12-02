@@ -5,13 +5,8 @@ set -euo pipefail
 # Agent skills, installed globally with skills.sh (https://skills.sh). This script
 # is the manifest: edit a list and `chezmoi apply` re-runs it. Upstream updates are
 # manual: `npx skills update -g -y`, then rerun this hook to restore editable links.
-agents=(claude-code codex opencode cursor droid gemini-cli pi)
-
-add() {
-    local source="$1"
-    shift
-    npx -y skills@latest add "$source" -g -y -a "${agents[@]}" -s "$@"
-}
+# Hook 04 keeps Mezzle skills current on every apply.
+{{ template "skills-add.sh" . }}
 
 # Own skills, including promoted Wayfinder. Publish it before applying this hook.
 add Mezzle/skills '*'
