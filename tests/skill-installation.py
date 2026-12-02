@@ -91,8 +91,8 @@ def main():
                'PATH': str(bin_dir) + os.pathsep + os.environ['PATH'],
                'TEST_AGENTS': json.dumps(AGENTS), 'TEST_PATHS': json.dumps(PATHS)}
         hooks = []
-        for name in ['04-install-mezzle-skills', '05-agent-skills']:
-            template = ROOT / '.chezmoiscripts' / f'run_onchange_after_{name}.sh.tmpl'
+        for name in ['run_after_04-install-mezzle-skills', 'run_onchange_after_05-agent-skills']:
+            template = ROOT / '.chezmoiscripts' / f'{name}.sh.tmpl'
             rendered = run('chezmoi', '--source', str(ROOT), '--config', str(config),
                            'execute-template', input=template.read_text(), env=env)
             script = base / f'{name}.sh'
@@ -137,7 +137,49 @@ def main():
         # Refresh can replace editable links; the documented final hook restores them.
         run('bash', str(hooks[1]), env=env)
         check()
+
+        # With a git checkout, hook 04 fast-forwards it and refreshes skills.sh copies
+        # once per new revision. Real git only here; the stub above still guards the rest.
+        real = {**env, 'PATH': env['PATH'].split(os.pathsep, 1)[1],
+                'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@t',
+                'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@t'}
+        origin = base / 'origin'
+        run('git', 'init', '-q', '-b', 'main', str(editable), env=real)
+        run('git', '-C', str(editable), 'add', '-A', env=real)
+        run('git', '-C', str(editable), 'commit', '-qm', 'one', env=real)
+        run('git', 'clone', '-q', '--bare', str(editable), str(origin), env=real)
+        run('git', '-C', str(editable), 'remote', 'add', 'origin', str(origin), env=real)
+        run('git', '-C', str(editable), 'fetch', '-q', 'origin', env=real)
+        run('git', '-C', str(editable), 'branch', '-q', '-u', 'origin/main', env=real)
+        run('git', '-C', str(editable), 'remote', 'set-head', 'origin', 'main', env=real)
+        upstream = base / 'upstream'
+        run('git', 'clone', '-q', str(origin), str(upstream), env=real)
+        (upstream / 'NEW').write_text('new')
+        run('git', '-C', str(upstream), 'add', 'NEW', env=real)
+        run('git', '-C', str(upstream), 'commit', '-qm', 'two', env=real)
+        run('git', '-C', str(upstream), 'push', '-q', 'origin', 'main', env=real)
+
+        def mezzle_adds():
+            return sum(json.loads(line)[0] == 'Mezzle/skills'
+                       for line in (home / 'calls.jsonl').read_text().splitlines())
+
+        # Keep the npx stub, but let hook 04 reach real git.
+        hook_env = {**real, 'PATH': str(bin_dir) + os.pathsep + real['PATH']}
+        (bin_dir / 'git').unlink()
+        before = mezzle_adds()
+        run('bash', str(hooks[0]), env=hook_env)
+        assert (editable / 'NEW').exists(), 'hook 04 did not fast-forward the checkout'
+        assert mezzle_adds() == before + 1
+        run('bash', str(hooks[0]), env=hook_env)
+        assert mezzle_adds() == before + 1, 'refreshed skills.sh copies without a new revision'
+        check()
+        # A dirty checkout is left alone, and linking still succeeds.
+        (editable / 'scripts/install_skills.py').write_text(
+            (editable / 'scripts/install_skills.py').read_text() + '\n')
+        run('bash', str(hooks[0]), env=hook_env)
+        check()
     print('PASS: rendering, syntax, readiness, stale-owner migration, seven harnesses, '
+          'checkout fast-forward with one refresh per revision, '
           'hook ordering/reruns, editable links, and simulated source-based refresh')
 
 
