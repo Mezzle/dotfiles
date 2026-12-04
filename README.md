@@ -19,14 +19,14 @@ for the mapping cheatsheet and `:Lazy` for plugin management.
 
 Interactive shells check once a day, in the background, whether this repo has
 new commits. If it has, the next new shell prints one line suggesting
-`chezmoi update`, and starship shows 󰚰 in the prompt until an apply brings
+`brewup`, and starship shows 󰚰 in the prompt until an apply brings
 those commits in. The check uses anonymous HTTPS, so it never prompts for SSH
 keys. When it fails it prints nothing and waits a day before trying again. To
 check sooner, delete `~/.cache/dotfiles-update/checked`.
 
 The same check can count outdated Homebrew packages and mise tools, adding a
-line for each to that notice. It never upgrades anything. Switch them in the
-local chezmoi config's `data` mapping:
+line for each to that notice. It never upgrades anything; `brewup` does.
+Switch them in the local chezmoi config's `data` mapping:
 
 ```yaml
 brewUpdateCheck: false # default: on for macOS, off on work machines
@@ -37,6 +37,19 @@ The brew check runs `brew update`, the same refresh brew does before its own
 commands, so leave it off where Homebrew needs admin rights. Machines set up
 before these keys existed have both checks off until `chezmoi init` writes the
 defaults.
+
+## Updating
+
+`brewup` updates the whole machine in order. It runs `chezmoi update` first,
+because applying the dotfiles can add or remove packages and change the mise
+config. Then it re-runs itself from the freshly applied copy and upgrades
+Homebrew (`update`, `upgrade`, `bundle --global`, `cleanup`), App Store apps
+through `mas`, and mise and its global tools. On Linux it also runs
+`apt-get upgrade`. It skips tools that are not installed. It lists pending
+macOS updates but doesn't install them, since they can restart the machine.
+
+A failed step doesn't stop the others. The summary names what failed, and the
+exit code is 1. `mas` and `apt-get` ask for sudo, and so may some casks.
 
 ## 1Password
 

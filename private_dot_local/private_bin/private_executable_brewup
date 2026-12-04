@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# Bring this machine up to date: dotfiles first, then every package manager.
+#
+# Usage: brewup
+# Each step runs even if an earlier one failed. Exits 1 if any step failed.
+# Steps for tools that are not installed are skipped.
+set -uo pipefail
+
+if [ -t 1 ]; then
+  R=$'\e[31m' Y=$'\e[33m' G=$'\e[32m' D=$'\e[2m' B=$'\e[1m' N=$'\e[0m'
+else
+  R='' Y='' G='' D='' B='' N=''
+fi
+
+# Carried across the re-exec below, so failures before it still count.
+failed=()
+[ -n "${BREWUP_FAILED:-}" ] && IFS=, read -ra failed <<<"$BREWUP_FAILED"
+unset BREWUP_FAILED
+
+head_() { printf '\n%s==> %s%s\n' "$B" "$*" "$N"; }
+skip()  { printf '%s  skipped: %s%s\n' "$D" "$*" "$N"; }
+warn()  { printf '%s  ! %s%s\n' "$Y" "$*" "$N"; }
+
+# step NAME CMD...: run CMD, recording NAME if it fails.
+step() {
+  local name=$1; shift
+  printf '%s  $ %s%s\n' "$D" "$*" "$N"
+  if ! "$@"; then
+    printf '%s  ✗ %s failed%s\n' "$R" "$name" "$N"
+    failed+=("$name")
+    return 1
+  fi
+}
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+main() {
+  case "${1:-}" in
+    -h|--help) sed -n '2,6s/^# \{0,1\}//p' "$0"; exit 0 ;;
+  esac
+
+  if [ "${1:-}" != --skip-dotfiles ]; then
+    # Dotfiles first: their apply hooks install and remove packages and change
+    # the mise config, so upgrading before them would upgrade stale state.
+    head_ "dotfiles"
+    if have chezmoi; then
+      step chezmoi chezmoi update
+      # chezmoi may just have replaced this script; carry on in the new copy.
+      BREWUP_FAILED="$(IFS=,; printf '%s' "${failed[*]:-}")" exec "$0" --skip-dotfiles
+    else
+      skip "chezmoi not installed"
+    fi
+  fi
+
+  head_ "Homebrew"
+  if have brew; then
+    step "brew update" brew update
+    # Metadata is fresh now; don't refresh it again for every command.
+    export HOMEBREW_NO_AUTO_UPDATE=1
+    step "brew upgrade" brew upgrade
+    # The Brewfile lists macOS-only packages; chezmoi's hook bundles it there too.
+    if [ "$(uname)" = Darwin ] && [ -f "$HOME/.Brewfile" ]; then
+      step "brew bundle" brew bundle --global
+    fi
+    step "brew cleanup" brew cleanup
+    # Warnings only; brew doctor exits non-zero for most of them.
+    brew doctor >/dev/null 2>&1 || warn "brew doctor has warnings; run 'brew doctor'"
+  else
+    skip "brew not installed"
+  fi
+
+  head_ "App Store"
+  if have mas; then
+    # mas needs root to update apps.
+    if [ -t 0 ] || sudo -n true 2>/dev/null; then
+      step "mas upgrade" sudo mas upgrade
+    else
+      warn "mas needs sudo and there is no terminal to ask for it"
+      failed+=("mas upgrade")
+    fi
+  else
+    skip "mas not installed"
+  fi
+
+  head_ "mise"
+  local mise=""
+  if have mise; then
+    mise=$(command -v mise)
+  elif [ -x "$HOME/.local/bin/mise" ]; then
+    mise="$HOME/.local/bin/mise"
+  fi
+  if [ -n "$mise" ]; then
+    # Only a mise.run install updates itself; package managers own the rest.
+    if [ "$mise" = "$HOME/.local/bin/mise" ]; then
+      step "mise self-update" "$mise" self-update --yes
+    fi
+    # From $HOME, so only the global config's tools move.
+    cd "$HOME" && step "mise upgrade" "$mise" upgrade
+  else
+    skip "mise not installed"
+  fi
+
+  if have apt-get; then
+    head_ "apt"
+    step "apt-get update" sudo apt-get update
+    step "apt-get upgrade" sudo apt-get upgrade -y
+  fi
+
+  if have softwareupdate; then
+    head_ "macOS"
+    # Listing only: installs can restart the machine.
+    step "softwareupdate" softwareupdate --list
+  fi
+
+  head_ "summary"
+  if [ ${#failed[@]} -gt 0 ]; then
+    printf '%s  failed:%s' "$R" "$N"
+    printf ' [%s]' "${failed[@]}"
+    printf '\n'
+    exit 1
+  fi
+  # Everything the daily check reported is now done.
+  rm -f "${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles-update/notice"
+  printf '%s  ✓ all steps succeeded%s\n' "$G" "$N"
+}
+
+main "$@"
