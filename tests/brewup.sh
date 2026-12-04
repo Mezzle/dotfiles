@@ -22,7 +22,10 @@ EOF
 
 mkdir -p "$tmp/all" "$tmp/none" "$tmp/home/.local/bin" "$tmp/sys"
 # Only what brewup needs from the system, so no real package manager is reachable.
-for t in bash env sed rm uname cat; do ln -s "$(command -v "$t")" "$tmp/sys/$t"; done
+for t in bash env sed rm cat; do ln -s "$(command -v "$t")" "$tmp/sys/$t"; done
+# Report macOS whatever the host is, so the expected logs hold everywhere.
+printf '#!/bin/sh\necho Darwin\n' >"$tmp/sys/uname"
+chmod +x "$tmp/sys/uname"
 for t in chezmoi brew mas apt-get sudo softwareupdate; do stub "$tmp/all" "$t"; done
 stub "$tmp/home/.local/bin" mise
 touch "$tmp/home/.Brewfile"
