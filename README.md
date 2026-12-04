@@ -74,6 +74,15 @@ or DSA, or a host without post-quantum key exchange); the rest are warnings.
 OpenSSH has no post-quantum signature keys yet; the audit says when one becomes
 available. Post-quantum GPG encryption needs GnuPG 2.5 or later.
 
+`gpg-key-update` is a step-by-step wizard for renewing the GPG key. It imports the
+armored secret key from 1Password into a temporary keyring and extends the
+expiry. It then publishes the key to keyservers and the Debian keyring, and
+replaces GitHub's copy. If the key has no Kyber encryption subkey, it adds one.
+It saves the result to 1Password as new Secure Notes and keeps the temporary
+keyring if that save fails. YubiKeys can't hold the Kyber subkey, so it gets its
+own note for importing on the machines that decrypt. Run it once a year, before
+the key expires.
+
 ## Agent configuration
 
 Personal Claude instructions, documentation rules, status line, and preferences
