@@ -61,6 +61,19 @@ For the Environments MCP server, turn on Settings > Developer > Integrate with
 MCP clients in the 1Password app, then run `chezmoi apply`. On development
 machines this registers `1password-mcp` with Claude Code, Codex, OpenCode and pi.
 
+## Post-quantum audit
+
+`pq-audit` checks SSH and GPG for post-quantum readiness without changing
+anything. It lists SSH keys from `~/.ssh`, `authorized_keys` and the configured
+agent, and probes each concrete `Host` in the ssh config for its key exchange.
+It also checks GPG secret keys and the git signing key for a Kyber (ML-KEM)
+encryption subkey, close expiry, and a stale copy on GitHub. Pass host names to
+probe only those. It exits 1 only for hard failures (an expired key, weak RSA
+or DSA, or a host without post-quantum key exchange); the rest are warnings.
+
+OpenSSH has no post-quantum signature keys yet; the audit says when one becomes
+available. Post-quantum GPG encryption needs GnuPG 2.5 or later.
+
 ## Agent configuration
 
 Personal Claude instructions, documentation rules, status line, and preferences

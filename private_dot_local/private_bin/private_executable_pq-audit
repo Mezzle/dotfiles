@@ -1,0 +1,216 @@
+#!/usr/bin/env bash
+# Read-only post-quantum readiness audit for SSH and GPG.
+#
+# Usage: pq-audit [host...]
+# With no hosts, probes every concrete Host in ~/.ssh/config and config.d/.
+# Never creates, changes or deletes keys. Exits 1 if anything needs fixing.
+set -uo pipefail
+
+if [ -t 1 ]; then
+  R=$'\e[31m' Y=$'\e[33m' G=$'\e[32m' D=$'\e[2m' B=$'\e[1m' N=$'\e[0m'
+else
+  R='' Y='' G='' D='' B='' N=''
+fi
+bad_count=0
+ok()   { printf '  %s✓%s %s\n' "$G" "$N" "$*"; }
+warn() { printf '  %s!%s %s\n' "$Y" "$N" "$*"; }
+bad()  { printf '  %s✗%s %s\n' "$R" "$N" "$*"; bad_count=$((bad_count + 1)); }
+info() { printf '  %s·%s %s\n' "$D" "$N" "$*"; }
+head_() { printf '\n%s%s%s\n' "$B" "$*" "$N"; }
+
+case "${1:-}" in
+  -h|--help) sed -n '2,6s/^# \{0,1\}//p' "$0"; exit 0 ;;
+esac
+
+now=$(date +%s)
+warn_days=60
+fmt_date() { date -u -d "@$1" +%F 2>/dev/null || date -u -r "$1" +%F; }
+
+# --- SSH tooling -------------------------------------------------------------
+head_ "SSH client"
+info "$(ssh -V 2>&1)"
+if ssh -Q kex | grep -qE '^(mlkem|sntrup)'; then
+  ok "post-quantum key exchange supported: $(ssh -Q kex | grep -E '^(mlkem|sntrup)' | tr '\n' ' ')"
+else
+  bad "no post-quantum key exchange; upgrade OpenSSH to 9.0+ (10.0+ for mlkem768x25519)"
+fi
+pq_sig=$(ssh -Q key | grep -iE 'mldsa|ml-dsa|slh|sphincs|falcon' | tr '\n' ' ')
+if [ -n "$pq_sig" ]; then
+  warn "post-quantum signature key types are now available: $pq_sig"
+  warn "plan an upgrade of the ed25519 keys below"
+else
+  info "no post-quantum signature key types yet; ed25519 is the best available"
+fi
+
+# --- SSH keys ----------------------------------------------------------------
+head_ "SSH keys"
+seen=''
+# Reads `ssh-keygen -l` / `ssh-add -l` lines: "<bits> <fp> <comment...> (<TYPE>)".
+# Feed it with `< <(...)`, not a pipe, so `seen` and `bad_count` survive.
+classify_keys() {
+  local source=$1 bits fp rest type comment label
+  while read -r bits fp rest; do
+    [ -n "$fp" ] || continue
+    case " $seen " in *" $fp "*) continue ;; esac
+    seen="$seen $fp"
+    type=${rest##*(}; type=${type%)}
+    comment=${rest% (*}
+    label="$type $comment [$source]"
+    case "$type" in
+      ED25519|ED25519-SK) ok "$label" ;;
+      ECDSA-SK) ok "$label (hardware-backed; ed25519-sk preferred)" ;;
+      ECDSA) warn "$label: replace with ed25519" ;;
+      RSA)
+        if [ "$bits" -lt 3072 ]; then bad "$label: ${bits}-bit RSA is too weak; replace with ed25519"
+        else warn "$label: ${bits}-bit RSA; replace with ed25519"; fi ;;
+      DSA) bad "$label: DSA is disabled in modern OpenSSH; replace with ed25519" ;;
+      *) warn "$label: unrecognised type" ;;
+    esac
+  done
+}
+
+for pub in "$HOME"/.ssh/*.pub; do
+  [ -f "$pub" ] && classify_keys "${pub/#$HOME/\~}" < <(ssh-keygen -lf "$pub" 2>/dev/null)
+done
+if [ -f "$HOME/.ssh/authorized_keys" ]; then
+  classify_keys authorized_keys < <(ssh-keygen -lf "$HOME/.ssh/authorized_keys" 2>/dev/null)
+fi
+
+agent=$(ssh -G localhost 2>/dev/null | awk '$1 == "identityagent" { $1 = ""; sub(/^ /, ""); print }')
+agent=${agent/#\~/$HOME}
+agent=${agent#\"}; agent=${agent%\"}
+[ -n "$agent" ] && [ "$agent" != none ] || agent=${SSH_AUTH_SOCK:-}
+if [ -n "$agent" ] && [ -S "$agent" ]; then
+  if agent_keys=$(SSH_AUTH_SOCK=$agent ssh-add -l 2>/dev/null); then
+    classify_keys agent <<<"$agent_keys"
+  else
+    info "agent at $agent has no keys"
+  fi
+else
+  info "no reachable SSH agent${agent:+ at $agent}"
+fi
+
+# --- SSH hosts ---------------------------------------------------------------
+head_ "SSH hosts (key exchange)"
+if [ $# -gt 0 ]; then
+  hosts=$*
+else
+  hosts=$(cat "$HOME"/.ssh/config "$HOME"/.ssh/config.d/* 2>/dev/null |
+    awk 'tolower($1) == "host" { for (i = 2; i <= NF; i++) print $i }' |
+    grep -v '[*?!]' | sort -u | tr '\n' ' ')
+fi
+[ -n "${hosts// /}" ] || info "no concrete Host entries to probe"
+
+for host in $hosts; do
+  # Key exchange runs before authentication, so offer no credentials: this
+  # avoids agent/1Password prompts and never adds unknown host keys.
+  out=$(ssh -v -o BatchMode=yes -o ConnectTimeout=5 \
+    -o ControlMaster=no -o ControlPath=none -o IdentityAgent=none \
+    -o PubkeyAuthentication=no -o PasswordAuthentication=no \
+    -o KbdInteractiveAuthentication=no -o GSSAPIAuthentication=no \
+    -o HostbasedAuthentication=no -o StrictHostKeyChecking=yes \
+    -o UpdateHostKeys=no "$host" true 2>&1 </dev/null)
+  kex=$(printf '%s\n' "$out" | sed -n 's/.*kex: algorithm: //p' | head -1)
+  server=$(printf '%s\n' "$out" | sed -n 's/.*remote software version //p' | head -1)
+  case "$kex" in
+    mlkem*) ok "$host: $kex ($server)" ;;
+    sntrup*) ok "$host: $kex ($server; mlkem768x25519 needs OpenSSH 10.0+)" ;;
+    '') warn "$host: unreachable: $(printf '%s\n' "$out" | grep -v '^debug' | tail -1)" ;;
+    *) bad "$host: $kex is not post-quantum ($server); upgrade the server's OpenSSH" ;;
+  esac
+done
+
+# --- GPG ---------------------------------------------------------------------
+head_ "GPG"
+if ! command -v gpg >/dev/null; then
+  info "gpg not installed"
+else
+  info "$(gpg --version | head -1)"
+  gpg_pq=no
+  if gpg --with-colons --list-config pubkeyname 2>/dev/null | grep -qi kyber; then
+    gpg_pq=yes
+    ok "post-quantum encryption (Kyber/ML-KEM) supported"
+  else
+    warn "no post-quantum encryption; needs GnuPG 2.5+"
+  fi
+
+  fprs=$(gpg --with-colons --list-secret-keys 2>/dev/null |
+    awk -F: '$1 == "sec" { want = 1 } $1 == "fpr" && want { print $10; want = 0 }')
+  signing=$(git config --global user.signingkey 2>/dev/null || true)
+  if [ -n "$signing" ] && [ "$(git config --global gpg.format 2>/dev/null || echo openpgp)" = openpgp ]; then
+    if sfpr=$(gpg --with-colons --list-keys "$signing" 2>/dev/null |
+      awk -F: '$1 == "fpr" { print $10; exit }') && [ -n "$sfpr" ]; then
+      fprs=$(printf '%s\n%s\n' "$fprs" "$sfpr")
+    else
+      warn "git signing key $signing is not in this keyring; try: gpg --recv-keys $signing"
+    fi
+  fi
+  fprs=$(printf '%s\n' "$fprs" | grep . | sort -u)
+  [ -n "$fprs" ] || info "no GPG keys to audit"
+
+  github_keys=''
+  # The public endpoint needs no extra token scope.
+  if command -v gh >/dev/null && login=$(gh api user --jq .login 2>/dev/null); then
+    github_keys=$(gh api "users/$login/gpg_keys" --jq '.[] | "\(.key_id) \(.expires_at // "never")"' 2>/dev/null)
+  fi
+
+  for fpr in $fprs; do
+    keyid=${fpr: -16}
+    uid=$(gpg --with-colons --list-keys "$fpr" | awk -F: '$1 == "uid" && $2 != "r" { print $10; exit }')
+    printf '  %s%s%s %s\n' "$B" "$keyid" "$N" "$uid"
+    # pub/sub fields: 2 validity, 3 bits, 4 algo, 5 keyid, 7 expiry, 12 caps, 17 curve
+    pq_enc=no primary_exp=''
+    while IFS=: read -r kind validity bits algo kid _ expiry _ _ _ _ caps _ _ _ _ curve _; do
+      case "$kind" in pub|sub) ;; *) continue ;; esac
+      [ "$kind" = pub ] && primary_exp=$expiry
+      case "$validity" in r|d|i) continue ;; esac
+      case "$algo" in
+        1) name="rsa$bits" ;; 16) name="elg$bits" ;; 17) name="dsa$bits" ;;
+        8|3[5-9]|40) name=${curve:-kyber} ;; *) name=${curve:-algo$algo} ;;
+      esac
+      own_caps=$(printf '%s' "$caps" | tr -cd 'esca' | tr 'esca' 'ESCA')
+      label="$kind $name [${own_caps:-?}] ${kid: -16}"
+      if [ "$validity" = e ]; then
+        bad "$label: expired $(fmt_date "$expiry")"; continue
+      fi
+      # Subkeys sharing the primary's expiry are reported once, on the primary.
+      days=''
+      if [ -n "$expiry" ] && { [ "$kind" = pub ] || [ -z "$primary_exp" ] || [ "$expiry" -lt "$primary_exp" ]; }; then
+        days=$(( (expiry - now) / 86400 ))
+      fi
+      if [ -n "$days" ] && [ "$days" -lt "$warn_days" ]; then
+        warn "$label: expires $(fmt_date "$expiry") (${days} days); extend with gpg --quick-set-expire"
+      else
+        info "$label${expiry:+, expires $(fmt_date "$expiry")}"
+      fi
+      # 8 is GnuPG's Kyber composite; 35-40 are the RFC 9980 ML-KEM composites.
+      case "$algo" in
+        8|35|36|37|38|39|40) case "$caps" in *e*) pq_enc=yes ;; esac ;;
+      esac
+    done < <(gpg --with-colons --fixed-list-mode --list-keys "$fpr")
+
+    if [ "$pq_enc" = yes ]; then
+      ok "has a post-quantum encryption subkey"
+    elif [ "$gpg_pq" = yes ]; then
+      warn "no post-quantum encryption subkey; add one with:"
+      info "  gpg --quick-add-key $fpr ky768_cv25519 encr <expiry>"
+    else
+      warn "no post-quantum encryption subkey (adding one needs GnuPG 2.5+)"
+    fi
+
+    if [ -n "$github_keys" ]; then
+      gh_exp=$(printf '%s\n' "$github_keys" | awk -v k="$keyid" '$1 == k { print substr($2, 1, 10) }')
+      local_exp=never
+      [ -n "$primary_exp" ] && local_exp=$(fmt_date "$primary_exp")
+      if [ -z "$gh_exp" ]; then
+        info "not uploaded to GitHub"
+      elif [ "$gh_exp" != "$local_exp" ]; then
+        warn "GitHub's copy expires $gh_exp but the local key expires $local_exp; delete it on GitHub, then:"
+        info "  gh gpg-key add <(gpg --armor --export $fpr)"
+      fi
+    fi
+  done
+fi
+
+printf '\n'
+[ "$bad_count" -eq 0 ] || { printf '%s%d issue(s) need fixing.%s\n' "$R" "$bad_count" "$N"; exit 1; }
