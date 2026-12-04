@@ -20,7 +20,9 @@ EOF
   chmod +x "$1/$2"
 }
 
-mkdir -p "$tmp/all" "$tmp/none" "$tmp/home/.local/bin"
+mkdir -p "$tmp/all" "$tmp/none" "$tmp/home/.local/bin" "$tmp/sys"
+# Only what brewup needs from the system, so no real package manager is reachable.
+for t in bash env sed rm uname cat; do ln -s "$(command -v "$t")" "$tmp/sys/$t"; done
 for t in chezmoi brew mas apt-get sudo softwareupdate; do stub "$tmp/all" "$t"; done
 stub "$tmp/home/.local/bin" mise
 touch "$tmp/home/.Brewfile"
@@ -30,7 +32,7 @@ pass=0 fail=0
 check() {
   local log="$tmp/log.$1" code=0
   : >"$log"
-  env -i HOME="$tmp/home" PATH="$2:/usr/bin:/bin" FAIL="$3" LOG="$log" \
+  env -i HOME="$tmp/home" PATH="$2:$tmp/sys" FAIL="$3" LOG="$log" \
     "$tmp/brewup" </dev/null >"$tmp/out.$1" 2>&1 || code=$?
   if [ "$code" = "$4" ] && [ "$(cat "$log")" = "$5" ]; then
     pass=$((pass + 1)); echo "ok   $1"
@@ -59,7 +61,8 @@ softwareupdate --list"
 check order "$tmp/all" "" 0 "$full"
 check middle-failure "$tmp/all" "brew upgrade" 1 "$full"
 check failure-before-reexec "$tmp/all" "chezmoi update" 1 "$full"
-check apt-update-failure "$tmp/all" "apt-get update" 1 "${full/$'\nsudo apt-get upgrade -y\napt-get upgrade -y'/}"
+check apt-update-failure "$tmp/all" "apt-get update" 1 "$full"
+check softwareupdate-failure "$tmp/all" "softwareupdate" 1 "$full"
 check only-mise "$tmp/none" "" 0 "mise self-update --yes
 mise upgrade"
 
