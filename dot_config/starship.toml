@@ -123,7 +123,7 @@ disabled = true
 symbol = "󰚰"
 style = "yellow"
 format = "[$symbol]($style) "
-description = "dotfiles updates available: run chezmoi update"
+description = "dotfiles updates available: run brewup"
 
 [docker_context]
 format = "[$symbol$context]($style) "

@@ -71,7 +71,7 @@
                     exit
                 fi
                 print -r -- "$remote_sha" >| "$_dotfiles_update_available"
-                print -r -- "dotfiles: updates available; run 'chezmoi update'"
+                print -r -- "dotfiles: updates available; run 'brewup'"
             )
 {{- if index . "brewUpdateCheck" }}
             (
@@ -82,7 +82,7 @@
                 out="$(HOMEBREW_NO_AUTO_UPDATE=1 brew outdated --quiet)" || exit
                 local -a outdated=( ${(f)out} )
                 (( ${#outdated} )) || exit
-                print -r -- "brew: ${#outdated} outdated; run 'brew upgrade'"
+                print -r -- "brew: ${#outdated} outdated; run 'brewup'"
             )
 {{- end }}
 {{- if index . "miseUpdateCheck" }}
@@ -94,7 +94,7 @@
                 out="$(mise outdated --no-header)" || exit
                 local -a outdated=( ${(f)out} )
                 (( ${#outdated} )) || exit
-                print -r -- "mise: ${#outdated} outdated; run 'mise upgrade'"
+                print -r -- "mise: ${#outdated} outdated; run 'brewup'"
             )
 {{- end }}
         )"

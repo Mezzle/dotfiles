@@ -1,5 +1,4 @@
 {{ if eq .chezmoi.os "darwin" -}}
-alias brewup='brew update; brew upgrade; brew upgrade --cask; brew cleanup; brew doctor'
 export HOMEBREW_NO_ENV_HINTS=true
 
 export PATH="${BREW_PREFIX}/sbin:${PATH}"
