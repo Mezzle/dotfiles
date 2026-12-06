@@ -6,7 +6,7 @@ set -euo pipefail
 # harness listed in its rulesync.jsonc. Each harness's MCP server list is replaced
 # whole, so servers added by hand or by an app outside that source are removed.
 # Reruns when any source changes:
-{{- range (glob (joinPath .chezmoi.sourceDir "dot_config/agent-sync/dot_rulesync/rules/*.md")) }}
+{{- range (glob (joinPath .chezmoi.sourceDir "dot_config/agent-sync/dot_rulesync/exact_rules/*.md")) }}
 # {{ base . }} {{ include . | sha256sum }}
 {{- end }}
 # rulesync.jsonc {{ include "dot_config/agent-sync/rulesync.jsonc" | sha256sum }}

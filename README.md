@@ -104,8 +104,8 @@ Global instructions and MCP servers come from one source in
 there, which writes them into Claude Code (`~/.claude/CLAUDE.md`,
 `~/.claude.json`), Codex (`~/.codex/AGENTS.md`, `config.toml`), OpenCode, pi
 and Antigravity (`~/.gemini/GEMINI.md`, `~/.gemini/config/mcp_config.json`).
-Edit the rules in `.rulesync/rules/` and the servers in
-`.chezmoitemplates/agent-sync-mcp.jsonc`, never the generated files.
+Edit the rules in `dot_config/agent-sync/dot_rulesync/exact_rules/` and the
+servers in `.chezmoitemplates/agent-sync-mcp.jsonc`, never the generated files.
 
 - rulesync replaces each harness's whole MCP server list, so a server added by
   hand, or by an app such as ChatGPT's `node_repl` in Codex, is removed on the

@@ -64,6 +64,10 @@ def main():
         (home / '.claude/rules').mkdir(parents=True)
         (home / '.codex/AGENTS.md').write_text('old Codex instructions\n')
 
+        # A rule retired from the source must not linger and keep being generated.
+        (home / '.config/agent-sync/.rulesync/rules').mkdir(parents=True)
+        (home / '.config/agent-sync/.rulesync/rules/retired.md').write_text(
+            '---\nroot: true\ntargets: ["*"]\n---\nRETIRED RULE\n')
         run(*chezmoi, '--destination', str(home), 'apply', '--force', '--exclude', 'scripts',
             str(home / '.config/agent-sync'), env=env)
         hook = base / 'hook.sh'
@@ -81,7 +85,7 @@ def main():
                            'through the `secrets` skill', 'Daybreak Blue', 'npx ctx7@latest library']:
                 assert phrase in text, (name, phrase)
             assert ('outside the sandbox' in text) == (name == 'codex'), name
-            assert 'old Codex instructions' not in text
+            assert 'old Codex instructions' not in text and 'RETIRED RULE' not in text
 
         # MCP: shared servers follow what this machine has; pencil and 1Password vary by harness.
         has_1password = shutil.which('1password-mcp') is not None
