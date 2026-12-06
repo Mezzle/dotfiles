@@ -72,7 +72,8 @@ Raycast's session tokens and agent OAuth state remain owned by their apps.
 
 For the Environments MCP server, turn on Settings > Developer > Integrate with
 MCP clients in the 1Password app, then run `chezmoi apply`. On development
-machines this registers `1password-mcp` with Claude Code, Codex, OpenCode and pi.
+machines this adds `1password-mcp` to Codex, OpenCode, pi and Antigravity (see
+[Agent configuration](#agent-configuration)); Claude Code gets 1Password's plugin.
 
 ## Post-quantum audit
 
@@ -98,9 +99,27 @@ the key expires.
 
 ## Agent configuration
 
-Personal Claude instructions, documentation rules, status line, and preferences
-are tracked. Deja hooks and commands are deliberately excluded. Project-derived
-Claude auto-mode environment assumptions are excluded from global settings.
+Global instructions and MCP servers come from one source in
+`dot_config/agent-sync/`. Hook 06 runs [rulesync](https://github.com/dyoshikawa/rulesync)
+there, which writes them into Claude Code (`~/.claude/CLAUDE.md`,
+`~/.claude.json`), Codex (`~/.codex/AGENTS.md`, `config.toml`), OpenCode, pi
+and Antigravity (`~/.gemini/GEMINI.md`, `~/.gemini/config/mcp_config.json`).
+Edit the rules in `.rulesync/rules/` and the servers in
+`.chezmoitemplates/agent-sync-mcp.jsonc`, never the generated files.
+
+- rulesync replaces each harness's whole MCP server list, so a server added by
+  hand, or by an app such as ChatGPT's `node_repl` in Codex, is removed on the
+  next run. Add it to the template instead.
+- The template lists `deja`, `1password-mcp` and Pencil only on machines where
+  they are installed. Pencil takes a different `--agent` value per harness and
+  has none known for pi or Antigravity.
+- Not ported: Claude Code plugins, claude.ai connectors, Codex plugins and skills
+  (skills.sh installs those; see below).
+- Validate without touching the real HOME: `python3 tests/agent-sync.py`.
+
+Claude's settings and status line are tracked as ordinary files. Deja hooks and
+commands are deliberately excluded. Project-derived Claude auto-mode
+environment assumptions are excluded from global settings.
 `cleanupPeriodDays` is 3650 so Claude Code keeps transcripts until the session
 archive (`Mezzle/hansard`) collects them; the default sweep deletes them after 30 days.
 Skills are installed by the manifest in `.chezmoiscripts`; external writing uses

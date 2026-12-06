@@ -17,6 +17,7 @@ key.txt.age
 
 {{ if not .devMachine -}}
 .claude/**
+.config/agent-sync/**
 .codex/AGENTS.md
 .codex/agents/tldraw-offline.toml
 .config/gh/config.yml
