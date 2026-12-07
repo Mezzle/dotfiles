@@ -67,6 +67,18 @@ Tokens are retrieved with `onepasswordRead` during apply; the generated file is
 private but contains plaintext tokens, as npm expects. Source control contains
 only references. Avoid sharing rendered diffs for secret-bearing files.
 
+A GitHub token lifts the anonymous API rate limit (60 requests an hour) that
+mise and chezmoi hit. Add its reference the same way:
+
+```yaml
+githubTokenRef: op://YOUR-VAULT/YOUR-GITHUB-ITEM/YOUR-TOKEN-FIELD
+```
+
+mise reads it from `~/.config/mise/github_tokens.toml` (development machines
+only), and chezmoi from `CHEZMOI_GITHUB_ACCESS_TOKEN`, exported by
+`~/.zshrc.d/99-github-token.zsh`. Neither sets `GITHUB_TOKEN`, which gh would
+prefer over its keyring accounts. Public repositories need no token scopes.
+
 Use individual secret references for other CLI configuration when needed.
 Raycast's session tokens and agent OAuth state remain owned by their apps.
 
