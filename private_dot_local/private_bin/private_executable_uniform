@@ -16,6 +16,7 @@ rules and subagents are files: add or delete them under
 dot_config/uniform/dot_rulesync/ in the source. Needs Python 3.11+.
 """
 import argparse
+import difflib
 import json
 import os
 from pathlib import Path
@@ -29,19 +30,22 @@ HOOKS = ['run_onchange_after_05-agent-skills.sh.tmpl', 'run_onchange_after_06-un
 
 
 class Harness:
-    def __init__(self, name, target, skills_name, mcp, agents):
+    def __init__(self, name, target, skills_name, mcp, agents, skills):
         self.name, self.target, self.skills_name = name, target, skills_name
-        self.mcp, self.agents = mcp, agents
+        self.mcp, self.agents, self.skills = mcp, agents, skills
 
 
 HARNESSES = [
-    Harness('Claude Code', 'claudecode', 'Claude Code', '.claude.json', '.claude/agents'),
-    Harness('Codex', 'codexcli', 'Codex', '.codex/config.toml', '.codex/agents'),
+    Harness('Claude Code', 'claudecode', 'Claude Code', ['.claude.json'], '.claude/agents',
+            '.claude/skills'),
+    Harness('Codex', 'codexcli', 'Codex', ['.codex/config.toml'], '.codex/agents', '.codex/skills'),
     # rulesync updates opencode.json when it exists and writes opencode.jsonc otherwise.
-    Harness('OpenCode', 'opencode', 'OpenCode', '.config/opencode/opencode.json*', '.config/opencode/agents'),
-    Harness('pi', 'pi', 'Pi', '.pi/agent/mcp.json', None),
-    Harness('Antigravity', 'antigravity-cli', 'Antigravity', '.gemini/config/mcp_config.json',
-            '.gemini/config/agents'),
+    Harness('OpenCode', 'opencode', 'OpenCode',
+            ['.config/opencode/opencode.json', '.config/opencode/opencode.jsonc'],
+            '.config/opencode/agents', '.config/opencode/skills'),
+    Harness('pi', 'pi', 'Pi', ['.pi/agent/mcp.json'], None, '.pi/agent/skills'),
+    Harness('Antigravity', 'antigravity-cli', 'Antigravity', ['.gemini/config/mcp_config.json'],
+            '.gemini/config/agents', '.gemini/config/skills'),
 ]
 # Where rulesync writes for each harness, to attribute its --check plan.
 PREFIXES = {'.claude': 'claudecode', '.codex': 'codexcli', '.config/opencode': 'opencode',
@@ -69,9 +73,11 @@ def load():
 
 def save(data):
     path = data_path()
-    path.write_text(json.dumps(data, indent=2) + '\n')
-    diff = run('git', '-C', str(path.parent.parent), 'diff', '--', str(path), check=False).stdout
-    print(diff or f'Wrote {path}')
+    before = path.read_text()
+    after = json.dumps(data, indent=2) + '\n'
+    path.write_text(after)
+    print(''.join(difflib.unified_diff(before.splitlines(True), after.splitlines(True),
+                                       str(path), str(path))))
     print('Run `uniform apply` to put it on this machine.')
 
 
@@ -159,17 +165,28 @@ def apply(args):
 
 # --- status -----------------------------------------------------------------
 
+def load_jsonc(text):
+    """JSON with comments and trailing commas, as OpenCode allows."""
+    text = re.sub(r'("(?:\\.|[^"\\])*")|//[^\n]*|/\*.*?\*/', lambda m: m.group(1) or '', text, flags=re.S)
+    text = re.sub(r'("(?:\\.|[^"\\])*")|,(\s*[}\]])', lambda m: m.group(1) or m.group(2), text)
+    return json.loads(text)
+
+
 def read_mcp(harness):
-    path = next(HOME.glob(harness.mcp), None)
-    if path is None:
-        return set()
-    if path.suffix == '.toml':
-        return set(tomllib.loads(path.read_text()).get('mcp_servers', {}))
-    data = json.loads(path.read_text())
-    if harness.target == 'opencode':
-        mcp = data.get('mcp', {})
-        return set(mcp.get('servers', {})) | (set(mcp) - {'servers'})
-    return set(data.get('mcpServers', {}))
+    servers = set()
+    for path in (HOME / p for p in harness.mcp):
+        if not path.exists():
+            continue
+        if path.suffix == '.toml':
+            servers |= set(tomllib.loads(path.read_text()).get('mcp_servers', {}))
+            continue
+        data = load_jsonc(path.read_text())
+        if harness.target == 'opencode':
+            mcp = data.get('mcp', {})
+            servers |= set(mcp.get('servers', {})) | (set(mcp) - {'servers'})
+        else:
+            servers |= set(data.get('mcpServers', {}))
+    return servers
 
 
 def expected_mcp():
@@ -205,7 +222,10 @@ def rulesync_plan():
 
 
 def skills_status():
-    """Each harness's skills by skills.sh, and what the manifest expects."""
+    """Each harness's skills, what the manifest expects, and '*' sources not installed.
+
+    skills.sh knows the shared directories; each harness's own directory is read too,
+    because `skills ls` misses skills put there by hand."""
     listed = json.loads(run('npx', '-y', 'skills@latest', 'ls', '-g', '--json').stdout or '[]')
     manifest = load()['uniform']['skills']
     expected = set()
@@ -213,13 +233,19 @@ def skills_status():
     for entry in manifest:
         expected |= {s for s in entry['skills'] if s != '*'}
     lock = HOME / '.agents/.skill-lock.json'
+    installed = set()
     if lock.exists():
         for name, record in json.loads(lock.read_text()).get('skills', {}).items():
-            if record.get('source', '').lower() in everything:
+            source = record.get('source', '').lower()
+            if source in everything:
                 expected.add(name)
-    has = {h.skills_name: {s['name'] for s in listed if h.skills_name in s.get('agents', [])}
-           for h in HARNESSES}
-    return has, expected
+                installed.add(source)
+    has = {}
+    for h in HARNESSES:
+        own = HOME / h.skills
+        names = {p.name for p in own.iterdir() if not p.name.startswith('.')} if own.is_dir() else set()
+        has[h.skills_name] = names | {s['name'] for s in listed if h.skills_name in s.get('agents', [])}
+    return has, expected, sorted(everything - installed)
 
 
 def plugin_flags():
@@ -252,7 +278,7 @@ def status(_args):
         out = True
         print('~/.config/uniform is missing: the uniform has never been applied here.')
         plan = {}
-    has_skills, want_skills = skills_status()
+    has_skills, want_skills, uninstalled = skills_status()
     plugins = plugin_flags()
     for h in HARNESSES:
         flags = []
@@ -269,6 +295,8 @@ def status(_args):
             flags.append(f'skills outside the uniform: {", ".join(extra)}')
         if missing := sorted(want_skills - skills):
             flags.append(f'skills missing: {", ".join(missing)}')
+        if uninstalled:
+            flags.append(f'skills missing: every skill from {", ".join(uninstalled)}')
         if h.target == 'claudecode' and plugins:
             flags.append(f'plugins outside the uniform: {", ".join(plugins)}')
         agents = sorted(p.stem for p in (HOME / h.agents).glob('*') if p.is_file()) if h.agents else None
@@ -276,7 +304,7 @@ def status(_args):
         print(f'\n{h.name}: {"OUT OF UNIFORM" if flags else "in uniform"}')
         print(f'  MCP servers: {", ".join(sorted(mcp)) or "none"}')
         print(f'  subagents: {"not carried" if agents is None else ", ".join(agents) or "none"}')
-        print(f'  skills: {len(skills)}')
+        print(f'  skills ({len(skills)}): {", ".join(sorted(skills)) or "none"}')
         for flag in flags:
             print(f'  ! {flag}')
     for op in plan.get(None, []):

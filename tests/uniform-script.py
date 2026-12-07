@@ -103,7 +103,7 @@ def main():
         assert data()['mcp']['web'] == {'type': 'http', 'url': 'https://example.com/mcp'}
         assert 'already' in uniform('mcp', 'add', 'web', '--url', 'https://x', ok=False)
         assert 'either' in uniform('mcp', 'add', 'nothing', ok=False)
-        uniform('mcp', 'remove', 'web')
+        assert '-      "web": {' in uniform('mcp', 'remove', 'web')  # diff even back at HEAD
         assert 'web' not in data()['mcp']
         assert 'not in the uniform' in uniform('mcp', 'remove', 'web', ok=False)
 
@@ -126,6 +126,11 @@ def main():
         uniform('apply', '--force')
         out = uniform('status')
         assert out.count('in uniform') == 5 and 'OUT' not in out, out
+        assert 'domain-modeling' in out and 'file-pr' in out, out
+        # A '*' source that isn't installed yet means every harness is missing skills.
+        uniform('skill', 'add', 'someone/skills')
+        assert uniform('status', ok=False).count('skills missing: every skill from someone/skills') == 5
+        uniform('skill', 'remove', 'someone/skills')
         assert 'context7' in out and 'subagents: not carried' in out, out
 
         # Drift: a hand-added server, edited instructions, a plugin and stray skills.
@@ -141,21 +146,27 @@ def main():
         state['by-hand'] = {'source': 'someone/else', 'agents': ['Antigravity']}
         state['untracked'] = {'source': '', 'agents': ['Pi']}
         del state['domain-modeling']
+        (home / '.codex/skills/by-hand-codex').mkdir(parents=True)
+        # OpenCode accepts JSONC; comments and trailing commas must not break status.
+        opencode = home / '.config/opencode/opencode.jsonc'
+        opencode.write_text('// mine\n' + opencode.read_text().replace('"mcp": {', '"mcp": { /* c */', 1)[:-2] + ',}\n')
         (home / 'skills-state.json').write_text(json.dumps(state))
         out = uniform('status', ok=False)
         for flag in ['MCP servers outside the uniform (next apply removes): by-hand',
                      'rules: ~/.codex/AGENTS.md differs',
                      'plugins outside the uniform: 1password@1password',
                      'skills outside the uniform: by-hand', 'skills outside the uniform: untracked',
-                     'skills missing: domain-modeling']:
+                     'skills missing: domain-modeling',
+                     'skills outside the uniform: by-hand-codex']:
             assert flag in out, (flag, out)
         assert out.count('OUT OF UNIFORM') == 5, out
         # Apply wipes all of that without any source change, except an untracked
         # skill, which only its owner can remove.
         uniform('apply', '--force')
         out = uniform('status', ok=False)
-        assert out.count('OUT OF UNIFORM') == 1 and 'skills outside the uniform: untracked' in out, out
+        assert out.count('OUT OF UNIFORM') == 2 and 'skills outside the uniform: untracked' in out and 'by-hand-codex' in out, out
         assert 'by-hand' not in json.loads((home / '.claude.json').read_text())['mcpServers']
+        (home / '.codex/skills/by-hand-codex').rmdir()
         state = json.loads((home / 'skills-state.json').read_text())
         del state['untracked']
         (home / 'skills-state.json').write_text(json.dumps(state))

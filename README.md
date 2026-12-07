@@ -136,7 +136,7 @@ uniform mcp add NAME --url URL    # or: uniform mcp add NAME -- CMD ARGS...
 uniform mcp remove NAME
 uniform skill add SOURCE [SKILL...]     # no SKILL: the whole source
 uniform skill remove SOURCE [SKILL...]
-uniform apply [--force]           # apply the uniform here and wipe drift
+uniform apply [--force]           # put this machine back in uniform
 ```
 
 The add and remove commands only edit the source and print the diff; commit it
