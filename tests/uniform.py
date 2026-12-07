@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply the agent-sync source and run hook 06 against a temporary HOME.
+"""Apply the uniform source and run hook 06 against a temporary HOME.
 
 Uses the real pinned rulesync through the machine's mise, installing it first if
 needed (network). Never touches the real HOME's agent config.
@@ -14,8 +14,8 @@ import tempfile
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
-HOOK = ROOT / '.chezmoiscripts/run_onchange_after_06-agent-sync.sh.tmpl'
-SUBAGENT = ROOT / 'dot_config/agent-sync/dot_rulesync/exact_subagents/tldraw-offline.md.tmpl'
+HOOK = ROOT / '.chezmoiscripts/run_onchange_after_06-uniform.sh.tmpl'
+SUBAGENT = ROOT / 'dot_config/uniform/dot_rulesync/exact_subagents/tldraw-offline.md.tmpl'
 PENCIL = '/Applications/Pen.app/Contents/Resources/app.asar.unpacked/out/mcp-server-darwin-arm64'
 
 
@@ -32,7 +32,7 @@ def main():
     # Install under the real HOME first: pnpm links the install to a store in HOME.
     tool = re.search(r'exec (npm:rulesync@\S+)', HOOK.read_text()).group(1)
     run(str(mise), 'install', tool)
-    with tempfile.TemporaryDirectory(prefix='dotfiles-agent-sync-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='dotfiles-uniform-') as tmp:
         base = Path(tmp).resolve()
         home = base / 'home'
         (home / '.local/bin').mkdir(parents=True)
@@ -66,11 +66,11 @@ def main():
         (home / '.codex/AGENTS.md').write_text('old Codex instructions\n')
 
         # A rule retired from the source must not linger and keep being generated.
-        (home / '.config/agent-sync/.rulesync/rules').mkdir(parents=True)
-        (home / '.config/agent-sync/.rulesync/rules/retired.md').write_text(
+        (home / '.config/uniform/.rulesync/rules').mkdir(parents=True)
+        (home / '.config/uniform/.rulesync/rules/retired.md').write_text(
             '---\nroot: true\ntargets: ["*"]\n---\nRETIRED RULE\n')
         run(*chezmoi, '--destination', str(home), 'apply', '--force', '--exclude', 'scripts',
-            str(home / '.config/agent-sync'), env=env)
+            str(home / '.config/uniform'), env=env)
         hook = base / 'hook.sh'
         hook.write_text(run(*chezmoi, 'execute-template', input=HOOK.read_text(), env=env))
         run('bash', '-n', str(hook))
@@ -105,12 +105,12 @@ def main():
                   '.config/opencode/agents/tldraw-offline.md', '.gemini/config/agents/tldraw-offline.md']
         assert all((home / a).exists() for a in agents)
         run(*chezmoi, '--override-data', '{"tldrawOffline":false}', '--destination', str(home),
-            'apply', '--force', '--exclude', 'scripts', str(home / '.config/agent-sync'),
+            'apply', '--force', '--exclude', 'scripts', str(home / '.config/uniform'),
             *[str(home / a) for a in agents], env=env)
         run('bash', str(hook), env=env)
         assert not any((home / a).exists() for a in agents), [a for a in agents if (home / a).exists()]
         run(*chezmoi, '--destination', str(home), 'apply', '--force', '--exclude', 'scripts',
-            str(home / '.config/agent-sync'), env=env)
+            str(home / '.config/uniform'), env=env)
         run('bash', str(hook), env=env)
 
         # MCP: shared servers follow what this machine has; pencil varies by harness.
@@ -148,7 +148,7 @@ def main():
         before = {p: (home / p).read_bytes() for p in [*outputs.values(), '.claude.json', '.codex/config.toml']}
         run('bash', str(hook), env=env)
         assert before == {p: (home / p).read_bytes() for p in before}
-    print('agent-sync: ok')
+    print('uniform: ok')
 
 
 if __name__ == '__main__':

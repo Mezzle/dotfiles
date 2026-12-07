@@ -72,7 +72,7 @@ Raycast's session tokens and agent OAuth state remain owned by their apps.
 
 For the Environments MCP server, turn on Settings > Developer > Integrate with
 MCP clients in the 1Password app, then run `chezmoi apply`. On development
-machines this adds `1password-mcp` to every agent harness (see
+machines this adds `1password-mcp` to every harness (see
 [Agent configuration](#agent-configuration)), and hook 05 installs 1Password's
 `1password-environments` skill alongside it.
 
@@ -100,14 +100,16 @@ the key expires.
 
 ## Agent configuration
 
-Every agent harness (Claude Code, Codex, OpenCode, pi and Antigravity) gets
-each capability by the same route:
+Every harness (Claude Code, Codex, OpenCode, pi and Antigravity) wears the same
+uniform (see [GLOSSARY.md](GLOSSARY.md)), and each piece reaches every harness
+by the same route. Model, effort, permissions and status line stay each
+harness's own.
 
 | Capability | Source | Written by |
 |---|---|---|
-| Global instructions | `dot_config/agent-sync/dot_rulesync/exact_rules/` | hook 06 ([rulesync](https://github.com/dyoshikawa/rulesync)) |
-| Subagents | `dot_config/agent-sync/dot_rulesync/exact_subagents/` | hook 06 |
-| MCP servers | `.chezmoitemplates/agent-sync-mcp.jsonc` | hook 06 |
+| Global instructions | `dot_config/uniform/dot_rulesync/exact_rules/` | hook 06 ([rulesync](https://github.com/dyoshikawa/rulesync)) |
+| Subagents | `dot_config/uniform/dot_rulesync/exact_subagents/` | hook 06 |
+| MCP servers | `.chezmoitemplates/uniform-mcp.jsonc` | hook 06 |
 | Skills | hook 05's manifest | skills.sh |
 
 Edit those sources, never the generated files (`~/.claude/CLAUDE.md`,
@@ -126,7 +128,7 @@ Edit those sources, never the generated files (`~/.claude/CLAUDE.md`,
   own copy of the server, so Claude uses the synced `posthog` like everyone else.
 - Not ported: claude.ai connectors and app-bundled plugins (ChatGPT's Codex
   plugins), which their apps manage.
-- Validate without touching the real HOME: `python3 tests/agent-sync.py`.
+- Validate without touching the real HOME: `python3 tests/uniform.py`.
 
 Claude's settings and status line are tracked as ordinary files. Deja hooks and
 commands are deliberately excluded. Project-derived Claude auto-mode
