@@ -140,7 +140,8 @@ uniform apply [--force]           # put this machine back in uniform
 ```
 
 The add and remove commands only edit the source and print the diff; commit it
-and run `uniform apply`. To add or remove an instruction rule or a subagent,
+and run `uniform apply`. Hooks 04 and 05 link Mezzle/skills from `~/dev/skills`
+whatever the manifest says, so removing that source doesn't remove its skills. To add or remove an instruction rule or a subagent,
 add or delete its file in the source directories above. A plain `chezmoi apply`
 reruns hooks 05 and 06 only when a source changes, so a hand-added server
 survives it; `uniform apply` reruns them every time.

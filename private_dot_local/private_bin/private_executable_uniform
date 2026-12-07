@@ -243,7 +243,7 @@ def skills_status():
     has = {}
     for h in HARNESSES:
         own = HOME / h.skills
-        names = {p.name for p in own.iterdir() if not p.name.startswith('.')} if own.is_dir() else set()
+        names = {p.name for p in own.iterdir() if (p / 'SKILL.md').is_file()} if own.is_dir() else set()
         has[h.skills_name] = names | {s['name'] for s in listed if h.skills_name in s.get('agents', [])}
     return has, expected, sorted(everything - installed)
 
@@ -287,6 +287,9 @@ def status(_args):
             flags.append(f'MCP servers outside the uniform (next apply removes): {", ".join(extra)}')
         if missing := sorted(want_mcp[h.target] - mcp):
             flags.append(f'MCP servers missing: {", ".join(missing)}')
+        if len(h.mcp) > 1 and all((HOME / p).exists() for p in h.mcp):
+            flags.append(f'both ~/{h.mcp[0]} and ~/{h.mcp[1]} exist; rulesync manages only the '
+                         f'second, so merge the first into it by hand')
         for op in plan.get(h.target, []):
             if op['feature'] != 'mcp' or not (extra or missing):
                 flags.append(f'{op["feature"]}: ~/{op["path"]} differs from the uniform')

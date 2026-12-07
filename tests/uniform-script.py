@@ -147,6 +147,9 @@ def main():
         state['untracked'] = {'source': '', 'agents': ['Pi']}
         del state['domain-modeling']
         (home / '.codex/skills/by-hand-codex').mkdir(parents=True)
+        (home / '.codex/skills/by-hand-codex/SKILL.md').write_text('mine\n')
+        (home / '.codex/skills/README.md').write_text('not a skill\n')
+        (home / '.config/opencode/opencode.json').write_text('{}\n')
         # OpenCode accepts JSONC; comments and trailing commas must not break status.
         opencode = home / '.config/opencode/opencode.jsonc'
         opencode.write_text('// mine\n' + opencode.read_text().replace('"mcp": {', '"mcp": { /* c */', 1)[:-2] + ',}\n')
@@ -157,16 +160,18 @@ def main():
                      'plugins outside the uniform: 1password@1password',
                      'skills outside the uniform: by-hand', 'skills outside the uniform: untracked',
                      'skills missing: domain-modeling',
-                     'skills outside the uniform: by-hand-codex']:
+                     'skills outside the uniform: by-hand-codex',
+                     'both ~/.config/opencode/opencode.json and ~/.config/opencode/opencode.jsonc exist']:
             assert flag in out, (flag, out)
         assert out.count('OUT OF UNIFORM') == 5, out
         # Apply wipes all of that without any source change, except an untracked
         # skill, which only its owner can remove.
         uniform('apply', '--force')
         out = uniform('status', ok=False)
-        assert out.count('OUT OF UNIFORM') == 2 and 'skills outside the uniform: untracked' in out and 'by-hand-codex' in out, out
+        assert out.count('OUT OF UNIFORM') == 3 and 'skills outside the uniform: untracked' in out and 'by-hand-codex' in out, out
         assert 'by-hand' not in json.loads((home / '.claude.json').read_text())['mcpServers']
-        (home / '.codex/skills/by-hand-codex').rmdir()
+        shutil.rmtree(home / '.codex/skills/by-hand-codex')
+        (home / '.config/opencode/opencode.json').unlink()
         state = json.loads((home / 'skills-state.json').read_text())
         del state['untracked']
         (home / 'skills-state.json').write_text(json.dumps(state))
