@@ -40,9 +40,11 @@ defaults.
 
 ## Updating
 
-`brewup` updates the whole machine in order. It runs `chezmoi update` first,
-because applying the dotfiles can add or remove packages and change the mise
-config. Then it re-runs itself from the freshly applied copy and upgrades
+`brewup` updates the whole machine in order. It updates the global agent
+skills (`npx skills update -g -y`), then runs `chezmoi update`, whose hook 04
+restores the editable Mezzle skill links the skills update replaced. The
+dotfiles go before the packages because applying them can add or remove
+packages and change the mise config. Then it re-runs itself from the freshly applied copy and upgrades
 Homebrew (`update`, `upgrade`, `bundle --global`, `cleanup`), App Store apps
 through `mas`, and mise and its global tools. On Linux it also runs
 `apt-get upgrade`. It skips tools that are not installed. It lists pending
@@ -164,8 +166,8 @@ merged skills, including new ones, arrive with `chezmoi apply` or
 `chezmoi update`. Hook 05 installs the global manifest for all eight configured
 harnesses, then restores those editable links using the same template.
 
-Third-party skills still refresh manually: run `npx skills update -g -y`, then
-rerun hook 05 (for example with chezmoi's `--force` option on that script).
+`brewup` refreshes third-party skills: it runs `npx skills update -g -y`, then
+`chezmoi update`, whose hook 04 restores the editable links.
 Updates follow the
 global installer lock record; the next manifest install migrates an older
 Matt-owned Wayfinder record to Mezzle. Refreshes can replace Codex/Claude links,

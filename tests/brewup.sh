@@ -26,7 +26,7 @@ for t in bash env sed rm cat; do ln -s "$(command -v "$t")" "$tmp/sys/$t"; done
 # Report macOS whatever the host is, so the expected logs hold everywhere.
 printf '#!/bin/sh\necho Darwin\n' >"$tmp/sys/uname"
 chmod +x "$tmp/sys/uname"
-for t in chezmoi brew mas apt-get sudo softwareupdate; do stub "$tmp/all" "$t"; done
+for t in npx chezmoi brew mas apt-get sudo softwareupdate; do stub "$tmp/all" "$t"; done
 stub "$tmp/home/.local/bin" mise
 touch "$tmp/home/.Brewfile"
 
@@ -44,7 +44,8 @@ check() {
   fi
 }
 
-full="chezmoi update
+full="npx -y skills@latest update -g -y
+chezmoi update
 brew update
 brew upgrade
 brew bundle --global
