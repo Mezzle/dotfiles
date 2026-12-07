@@ -15,6 +15,7 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 HOOK = ROOT / '.chezmoiscripts/run_onchange_after_06-agent-sync.sh.tmpl'
+SUBAGENT = ROOT / 'dot_config/agent-sync/dot_rulesync/exact_subagents/tldraw-offline.md.tmpl'
 PENCIL = '/Applications/Pen.app/Contents/Resources/app.asar.unpacked/out/mcp-server-darwin-arm64'
 
 
@@ -45,7 +46,7 @@ def main():
                'MISE_CONFIG_DIR': str(real_home / '.config/mise'),
                'MISE_STATE_DIR': str(real_home / '.local/state/mise')}
         config = base / 'chezmoi.toml'
-        config.write_text('[data]\ndevMachine = true\nwork = false\ntldrawOffline = false\n')
+        config.write_text('[data]\ndevMachine = true\nwork = false\ntldrawOffline = true\n')
         chezmoi = ['chezmoi', '--source', str(ROOT), '--config', str(config)]
 
         disabled = run(*chezmoi, '--override-data', '{"devMachine":false}',
@@ -87,10 +88,22 @@ def main():
             assert ('outside the sandbox' in text) == (name == 'codex'), name
             assert 'old Codex instructions' not in text and 'RETIRED RULE' not in text
 
-        # MCP: shared servers follow what this machine has; pencil and 1Password vary by harness.
+        # Subagents: one source, each harness's own format and model.
+        subagent = SUBAGENT.read_text()
+        off = run(*chezmoi, '--override-data', '{"tldrawOffline":false}',
+                  'execute-template', input=subagent, env=env)
+        assert not off.strip()
+        claude_agent = (home / '.claude/agents/tldraw-offline.md').read_text()
+        assert 'model: sonnet' in claude_agent and 'tldraw canvas operator' in claude_agent
+        codex_agent = tomllib.loads((home / '.codex/agents/tldraw-offline.toml').read_text())
+        assert codex_agent['model'] == 'gpt-5.4-mini'
+        assert 'tldraw canvas operator' in codex_agent['developer_instructions']
+        assert str(home) in codex_agent['developer_instructions']
+
+        # MCP: shared servers follow what this machine has; pencil varies by harness.
         has_1password = shutil.which('1password-mcp') is not None
         has_pencil = Path(PENCIL).exists()
-        shared = {'deja'}
+        shared = {'deja', 'posthog'}
         claude = json.loads((home / '.claude.json').read_text())
         codex = tomllib.loads((home / '.codex/config.toml').read_text())
         opencode = json.loads((home / '.config/opencode/opencode.json').read_text())
@@ -105,7 +118,7 @@ def main():
         }
         for name, found in servers.items():
             expected = set(shared)
-            if has_1password and name != 'claude':
+            if has_1password:
                 expected.add('1password')
             if has_pencil and name in {'claude', 'codex', 'opencode'}:
                 expected.add('pencil')

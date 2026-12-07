@@ -72,8 +72,9 @@ Raycast's session tokens and agent OAuth state remain owned by their apps.
 
 For the Environments MCP server, turn on Settings > Developer > Integrate with
 MCP clients in the 1Password app, then run `chezmoi apply`. On development
-machines this adds `1password-mcp` to Codex, OpenCode, pi and Antigravity (see
-[Agent configuration](#agent-configuration)); Claude Code gets 1Password's plugin.
+machines this adds `1password-mcp` to every agent harness (see
+[Agent configuration](#agent-configuration)), and hook 05 installs 1Password's
+`1password-environments` skill alongside it.
 
 ## Post-quantum audit
 
@@ -99,22 +100,32 @@ the key expires.
 
 ## Agent configuration
 
-Global instructions and MCP servers come from one source in
-`dot_config/agent-sync/`. Hook 06 runs [rulesync](https://github.com/dyoshikawa/rulesync)
-there, which writes them into Claude Code (`~/.claude/CLAUDE.md`,
-`~/.claude.json`), Codex (`~/.codex/AGENTS.md`, `config.toml`), OpenCode, pi
-and Antigravity (`~/.gemini/GEMINI.md`, `~/.gemini/config/mcp_config.json`).
-Edit the rules in `dot_config/agent-sync/dot_rulesync/exact_rules/` and the
-servers in `.chezmoitemplates/agent-sync-mcp.jsonc`, never the generated files.
+Every agent harness (Claude Code, Codex, OpenCode, pi and Antigravity) gets
+each capability by the same route:
+
+| Capability | Source | Written by |
+|---|---|---|
+| Global instructions | `dot_config/agent-sync/dot_rulesync/exact_rules/` | hook 06 ([rulesync](https://github.com/dyoshikawa/rulesync)) |
+| Subagents | `dot_config/agent-sync/dot_rulesync/exact_subagents/` | hook 06 |
+| MCP servers | `.chezmoitemplates/agent-sync-mcp.jsonc` | hook 06 |
+| Skills | hook 05's manifest | skills.sh |
+
+Edit those sources, never the generated files (`~/.claude/CLAUDE.md`,
+`~/.claude.json`, `~/.codex/AGENTS.md`, `~/.codex/config.toml` and so on).
 
 - rulesync replaces each harness's whole MCP server list, so a server added by
   hand, or by an app such as ChatGPT's `node_repl` in Codex, is removed on the
   next run. Add it to the template instead.
 - The template lists `deja`, `1password-mcp` and Pencil only on machines where
   they are installed. Pencil takes a different `--agent` value per harness and
-  has none known for pi or Antigravity.
-- Not ported: Claude Code plugins, claude.ai connectors, Codex plugins and skills
-  (skills.sh installs those; see below).
+  has none known for pi or Antigravity. PostHog's remote server needs one
+  OAuth sign-in per harness.
+- pi has no subagents, so it doesn't get `tldraw-offline`.
+- PostHog's skills, commands and write-confirmation hook ship only in its Claude
+  plugin, so Claude keeps that plugin. `deniedMcpServers` blocks the plugin's
+  own copy of the server, so Claude uses the synced `posthog` like everyone else.
+- Not ported: claude.ai connectors and app-bundled plugins (ChatGPT's Codex
+  plugins), which their apps manage.
 - Validate without touching the real HOME: `python3 tests/agent-sync.py`.
 
 Claude's settings and status line are tracked as ordinary files. Deja hooks and
@@ -136,7 +147,7 @@ the checkout's revision differs from the last one installed, it reinstalls
 Mezzle/skills from GitHub for the other harnesses. It then links promoted Mezzle
 skills and the security-review draft from the checkout into Codex and Claude, so
 merged skills, including new ones, arrive with `chezmoi apply` or
-`chezmoi update`. Hook 05 installs the global manifest for all seven configured
+`chezmoi update`. Hook 05 installs the global manifest for all eight configured
 harnesses, then restores those editable links using the same template.
 
 Third-party skills still refresh manually: run `npx skills update -g -y`, then

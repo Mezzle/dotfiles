@@ -13,25 +13,12 @@
     "command": "bash {{ .chezmoi.homeDir }}/.claude/statusline-command.sh"
   },
   "enabledPlugins": {
-    "obsidian@obsidian-skills": true,
     "posthog@claude-plugins-official": true,
-    "modern-web-guidance@synced": false{{ if lookPath "1password-mcp" }},
-    "1password@1password": true{{ end }}
+    "modern-web-guidance@synced": false
   },
-  "extraKnownMarketplaces": {
-    "obsidian-skills": {
-      "source": {
-        "source": "github",
-        "repo": "kepano/obsidian-skills"
-      }
-    }{{ if lookPath "1password-mcp" }},
-    "1password": {
-      "source": {
-        "source": "github",
-        "repo": "1Password/1password-claude-plugin"
-      }
-    }{{ end }}
-  },
+  "deniedMcpServers": [
+    { "serverName": "plugin:posthog:posthog" }
+  ],
   "effortLevel": "high",
   "advisorModel": "fable",
   "askUserQuestionTimeout": "never",

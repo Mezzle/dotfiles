@@ -3,19 +3,16 @@ harness's whole server list, so a server missing here is removed from all of the
 Each server is listed only where its command exists on this machine. */ -}}
 {{- $deja := joinPath .chezmoi.homeDir ".local/bin/deja" -}}
 {{- $pencil := "/Applications/Pen.app/Contents/Resources/app.asar.unpacked/out/mcp-server-darwin-arm64" -}}
-{{- $shared := dict -}}
+{{- $shared := dict "posthog" (dict "type" "http" "url" "https://mcp.posthog.com/mcp") -}}
 {{- if stat $deja -}}
 {{-   $_ := set $shared "deja" (dict "command" $deja "args" (list "mcp")) -}}
 {{- end -}}
 {{- if lookPath "1password-mcp" -}}
 {{-   $_ := set $shared "1password" (dict "command" "1password-mcp") -}}
 {{- end -}}
-{{- /* Claude Code gets 1Password from its plugin (settings.json). Pencil takes a
-different --agent per harness; Pi and Antigravity have no known value, so skip them. */ -}}
+{{- /* Pencil takes a different --agent per harness; pi and Antigravity have no
+known value, so they don't get it. */ -}}
 {{- $claude := dict -}}
-{{- if hasKey $shared "1password" -}}
-{{-   $_ := set $claude "1password" nil -}}
-{{- end -}}
 {{- $codex := dict -}}
 {{- $opencode := dict -}}
 {{- if stat $pencil -}}

@@ -2,14 +2,16 @@
 #!/bin/bash
 set -euo pipefail
 
-# Writes the instructions and MCP servers in ~/.config/agent-sync into every
+# Writes the instructions, subagents and MCP servers in ~/.config/agent-sync into every
 # harness listed in its rulesync.jsonc. Each harness's MCP server list is replaced
 # whole, so servers added by hand or by an app outside that source are removed.
 # Reruns when any source changes:
-{{- range (glob (joinPath .chezmoi.sourceDir "dot_config/agent-sync/dot_rulesync/exact_rules/*.md")) }}
+{{- range (glob (joinPath .chezmoi.sourceDir "dot_config/agent-sync/**/*")) }}
+{{- if not (stat .).isDir }}
 # {{ base . }} {{ include . | sha256sum }}
 {{- end }}
-# rulesync.jsonc {{ include "dot_config/agent-sync/rulesync.jsonc" | sha256sum }}
+{{- end }}
+# tldrawOffline {{ .tldrawOffline }}
 # mcp.jsonc {{ includeTemplate "agent-sync-mcp.jsonc" . | sha256sum }}
 # Pinned here, so a version bump reruns it: output formats change between releases.
 # mise installs it on first use; hook 02 installs mise.
