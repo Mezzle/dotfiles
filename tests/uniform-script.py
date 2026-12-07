@@ -177,6 +177,20 @@ def main():
         (home / 'skills-state.json').write_text(json.dumps(state))
         assert uniform('status').count('in uniform') == 5
 
+        # A local source is part of the uniform only where it exists, and is stored
+        # with ~/ so the manifest stays portable.
+        uniform('skill', 'add', str(home / 'mine'), 'mine')
+        assert data()['skills'][-1] == {'source': '~/mine', 'skills': ['mine']}
+        assert uniform('status').count('in uniform') == 5
+        (home / 'mine/mine').mkdir(parents=True)
+        assert uniform('status', ok=False).count('skills missing: mine') == 5
+        uniform('apply', '--force')
+        assert uniform('status').count('in uniform') == 5
+        assert json.loads((home / 'skills-state.json').read_text())['mine']['source'] == str(home / 'mine')
+        uniform('skill', 'remove', '~/mine')
+        uniform('apply', '--force')
+        assert 'mine' not in json.loads((home / 'skills-state.json').read_text())
+
         # A source change not yet applied shows as pending.
         uniform('mcp', 'remove', 'context7')
         out = uniform('status', ok=False)

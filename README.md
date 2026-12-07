@@ -162,6 +162,9 @@ survives it; `uniform apply` reruns them every time.
   plugins), which their apps manage.
 - Hook 05 uninstalls any skills.sh-tracked skill the manifest no longer lists.
   Skills installed outside skills.sh show in `uniform status`; remove them by hand.
+- A skill source can be a local directory (`~/skills/tldraw-offline`, which the
+  tldraw app writes). It's installed only where that directory exists, and
+  skills.sh copies it, so run `uniform apply` after the app updates it.
 - Validate without touching the real HOME: `python3 tests/uniform.py` and
   `python3 tests/uniform-script.py`.
 

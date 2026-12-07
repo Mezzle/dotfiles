@@ -109,6 +109,8 @@ def mcp_remove(args):
 
 def skill_add(args):
     data = load()
+    if args.source.startswith(f'{HOME}/'):  # a local source stays portable across machines
+        args.source = '~/' + args.source[len(f'{HOME}/'):]
     skills = args.skills or ['*']
     for entry in data['uniform']['skills']:
         if entry['source'].lower() == args.source.lower():
@@ -227,7 +229,11 @@ def skills_status():
     skills.sh knows the shared directories; each harness's own directory is read too,
     because `skills ls` misses skills put there by hand."""
     listed = json.loads(run('npx', '-y', 'skills@latest', 'ls', '-g', '--json').stdout or '[]')
-    manifest = load()['uniform']['skills']
+    manifest = []
+    for entry in load()['uniform']['skills']:  # a local source counts only where it exists
+        source = os.path.expanduser(entry['source'])
+        if not source.startswith('/') or Path(source).exists():
+            manifest.append({**entry, 'source': source})
     expected = set()
     everything = {e['source'].lower() for e in manifest if '*' in e['skills']}
     for entry in manifest:

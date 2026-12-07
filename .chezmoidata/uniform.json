@@ -131,6 +131,18 @@
           "obsidian-headless",
           "obsidian-markdown"
         ]
+      },
+      {
+        "source": "upstash/context7",
+        "skills": [
+          "find-docs"
+        ]
+      },
+      {
+        "source": "~/skills/tldraw-offline",
+        "skills": [
+          "tldraw-offline"
+        ]
       }
     ]
   }
