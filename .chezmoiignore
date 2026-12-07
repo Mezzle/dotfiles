@@ -17,14 +17,9 @@ key.txt.age
 
 {{ if not .devMachine -}}
 .claude/**
-.codex/AGENTS.md
-.codex/agents/tldraw-offline.toml
+.config/uniform/**
 .config/gh/config.yml
 Library/Application Support/Code/User/settings.json
-{{ end -}}
-{{ if not .tldrawOffline -}}
-.claude/agents/tldraw-offline.md
-.codex/agents/tldraw-offline.toml
 {{ end -}}
 
 {{ if or (not .devMachine) (ne .chezmoi.os "darwin") -}}

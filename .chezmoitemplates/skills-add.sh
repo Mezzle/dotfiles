@@ -1,5 +1,5 @@
 # Harnesses that receive global skills.sh installs.
-agents=(claude-code codex opencode cursor droid gemini-cli pi)
+agents=(claude-code codex opencode cursor droid gemini-cli pi antigravity)
 
 add() {
     local source="$1"

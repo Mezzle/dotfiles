@@ -1,0 +1,10 @@
+// Source for rulesync (https://github.com/dyoshikawa/rulesync). Hook 06 runs
+// `rulesync generate` here, which writes user-scope instructions, subagents and MCP servers
+// into every harness listed below. Edit the files under .rulesync, not the outputs.
+{
+  "$schema": "https://github.com/dyoshikawa/rulesync/releases/download/v43.20.1/config-schema.json",
+  "global": true,
+  "targets": ["claudecode", "codexcli", "opencode", "pi", "antigravity-cli"],
+  "features": ["rules", "subagents", "mcp"],
+  "delete": false
+}

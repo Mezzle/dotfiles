@@ -9,9 +9,9 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-AGENTS = ['claude-code', 'codex', 'opencode', 'cursor', 'droid', 'gemini-cli', 'pi']
+AGENTS = ['claude-code', 'codex', 'opencode', 'cursor', 'droid', 'gemini-cli', 'pi', 'antigravity']
 PATHS = ['.claude/skills', '.codex/skills', '.config/opencode/skills', '.cursor/skills',
-         '.factory/skills', '.gemini/skills', '.pi/agent/skills']
+         '.factory/skills', '.gemini/skills', '.pi/agent/skills', '.gemini/config/skills']
 
 # Models canonical copies, per-agent links, and source-based update records. This
 # deliberately does not invoke npm or claim to integration-test skills.sh itself.
@@ -219,7 +219,7 @@ def main():
         run('bash', str(hooks[0]), env=hook_env)
         assert not (editable / 'NEW2').exists(), 'hook 04 pulled into a dirty checkout'
         check()
-    print('PASS: rendering, syntax, readiness, stale-owner migration, seven harnesses, '
+    print('PASS: rendering, syntax, readiness, stale-owner migration, eight harnesses, '
           'checkout fast-forward with one refresh per revision, offline, ignored-file and dirty-checkout fallbacks, '
           'hook ordering/reruns, editable links, and simulated source-based refresh')
 

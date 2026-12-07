@@ -1,0 +1,20 @@
+{{- if .devMachine -}}
+#!/bin/bash
+set -euo pipefail
+
+# Writes the instructions, subagents and MCP servers in ~/.config/uniform into every
+# harness listed in its rulesync.jsonc. Each harness's MCP server list is replaced
+# whole, so servers added by hand or by an app outside that source are removed.
+# Reruns when any source changes:
+{{- range (glob (joinPath .chezmoi.sourceDir "dot_config/uniform/**/*")) }}
+{{- if not (stat .).isDir }}
+# {{ base . }} {{ include . | sha256sum }}
+{{- end }}
+{{- end }}
+# tldrawOffline {{ .tldrawOffline }}
+# mcp.jsonc {{ includeTemplate "uniform-mcp.jsonc" . | sha256sum }}
+# Pinned here, so a version bump reruns it: output formats change between releases.
+# mise installs it on first use; hook 02 installs mise.
+cd "${HOME}/.config/uniform"
+"${HOME}/.local/bin/mise" exec npm:rulesync@43.20.1 -- rulesync generate
+{{- end }}
