@@ -283,11 +283,13 @@ def status(_args):
     for h in HARNESSES:
         flags = []
         mcp = read_mcp(h)
+        both = len(h.mcp) > 1 and all((HOME / p).exists() for p in h.mcp)
         if extra := sorted(mcp - want_mcp[h.target]):
-            flags.append(f'MCP servers outside the uniform (next apply removes): {", ".join(extra)}')
+            when = 'remove by hand if they are in the unmanaged file' if both else 'next apply removes'
+            flags.append(f'MCP servers outside the uniform ({when}): {", ".join(extra)}')
         if missing := sorted(want_mcp[h.target] - mcp):
             flags.append(f'MCP servers missing: {", ".join(missing)}')
-        if len(h.mcp) > 1 and all((HOME / p).exists() for p in h.mcp):
+        if both:
             flags.append(f'both ~/{h.mcp[0]} and ~/{h.mcp[1]} exist; rulesync manages only the '
                          f'second, so merge the first into it by hand')
         for op in plan.get(h.target, []):
