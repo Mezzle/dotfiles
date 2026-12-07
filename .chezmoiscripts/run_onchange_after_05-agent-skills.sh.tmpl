@@ -3,8 +3,8 @@
 set -euo pipefail
 
 # Agent skills, installed globally with skills.sh (https://skills.sh). This script
-# is the manifest: edit a list and `chezmoi apply` re-runs it. Upstream updates are
-# manual: `npx skills update -g -y`, then rerun this hook to restore editable links.
+# is the manifest: edit a list and `chezmoi apply` re-runs it. `brewup` takes
+# upstream updates: `npx skills update -g -y`, then `chezmoi update`.
 # Hook 04 keeps Mezzle skills current on every apply.
 {{ template "skills-add.sh" . }}
 
