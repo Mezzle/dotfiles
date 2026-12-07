@@ -59,7 +59,8 @@ for name in selected:
     canonical = home / '.agents/skills' / name
     canonical.mkdir(parents=True, exist_ok=True)
     (canonical / 'SKILL.md').write_text(source)
-    state[name] = source
+    # skills.sh records a moved repository's new name, as for kepano/obsidian-skills.
+    state[name] = 'moved/obsidian-skills' if source == 'obsidianmd/obsidian-skills' else source
     for directory in json.loads(os.environ['TEST_PATHS']):
         target = home / directory / name
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -153,7 +154,9 @@ def main():
             run('bash', str(hook), env=env)
             if (home / 'calls.jsonl').exists():
                 check()
-        # Hook 05 uninstalled the unlisted skill, once.
+        # Hook 05 uninstalled the unlisted skill, once, and kept named skills whose
+        # repository moved.
+        assert json.loads((home / 'sources.json').read_text())['obsidian-cli'] == 'moved/obsidian-skills'
         assert 'stale' not in json.loads((home / 'sources.json').read_text())
         assert sum(line.startswith('["remove"') for line in (home / 'calls.jsonl').read_text().splitlines()) == 1
         # Simulated update reinstalls from recorded sources, as the CLI does.

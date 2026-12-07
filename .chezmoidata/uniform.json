@@ -121,7 +121,7 @@
         ]
       },
       {
-        "source": "kepano/obsidian-skills",
+        "source": "obsidianmd/obsidian-skills",
         "skills": [
           "defuddle",
           "json-canvas",
