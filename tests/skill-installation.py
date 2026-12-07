@@ -134,8 +134,8 @@ def main():
             run('npx', '-y', 'skills@latest', 'add', remote, '-g', '-y', '-a', *AGENTS,
                 '-s', *names, env=env)
         assert json.loads((home / 'sources.json').read_text())['wayfinder'] == 'Mezzle/skills'
-        # Refresh can replace editable links; the documented final hook restores them.
-        run('bash', str(hooks[1]), env=env)
+        # Refresh can replace editable links; hook 04, which runs on every apply, restores them.
+        run('bash', str(hooks[0]), env=env)
         check()
 
         # With a git checkout, hook 04 fast-forwards it and refreshes skills.sh copies
