@@ -100,6 +100,19 @@ def main():
         assert 'tldraw canvas operator' in codex_agent['developer_instructions']
         assert str(home) in codex_agent['developer_instructions']
 
+        # Turning tldrawOffline off afterwards removes every generated copy.
+        agents = ['.claude/agents/tldraw-offline.md', '.codex/agents/tldraw-offline.toml',
+                  '.config/opencode/agents/tldraw-offline.md', '.gemini/config/agents/tldraw-offline.md']
+        assert all((home / a).exists() for a in agents)
+        run(*chezmoi, '--override-data', '{"tldrawOffline":false}', '--destination', str(home),
+            'apply', '--force', '--exclude', 'scripts', str(home / '.config/agent-sync'),
+            *[str(home / a) for a in agents], env=env)
+        run('bash', str(hook), env=env)
+        assert not any((home / a).exists() for a in agents), [a for a in agents if (home / a).exists()]
+        run(*chezmoi, '--destination', str(home), 'apply', '--force', '--exclude', 'scripts',
+            str(home / '.config/agent-sync'), env=env)
+        run('bash', str(hook), env=env)
+
         # MCP: shared servers follow what this machine has; pencil varies by harness.
         has_1password = shutil.which('1password-mcp') is not None
         has_pencil = Path(PENCIL).exists()
