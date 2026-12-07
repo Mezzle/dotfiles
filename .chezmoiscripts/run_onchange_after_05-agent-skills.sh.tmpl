@@ -2,33 +2,36 @@
 #!/bin/bash
 set -euo pipefail
 
-# Agent skills, installed globally with skills.sh (https://skills.sh). This script
-# is the manifest: edit a list and `chezmoi apply` re-runs it. `brewup` takes
-# upstream updates: `npx skills update -g -y`, then `chezmoi update`.
+# Agent skills, installed globally with skills.sh (https://skills.sh). The manifest
+# is .uniform.skills in .chezmoidata/uniform.json; editing it reruns this hook.
+# `brewup` takes upstream updates: `npx skills update -g -y`, then `chezmoi update`.
 # Hook 04 keeps Mezzle skills current on every apply.
+# Order matters: Mezzle/skills goes first. Mezzle owns file-pr and Wayfinder, so
+# mattpocock/skills lists Matt's complementary skills by name and never Wayfinder.
 {{ template "skills-add.sh" . }}
+{{ range .uniform.skills }}
+add {{ .source | squote }}{{ range .skills }} {{ . | squote }}{{ end }}
+{{- end }}
 
-# Own skills, including promoted Wayfinder. Publish it before applying this hook.
-add Mezzle/skills '*'
-
-# Mezzle owns file-pr and Wayfinder; keep Matt's complementary setup/triage skills.
-add mattpocock/skills \
-    grilling grill-me grill-with-docs \
-    code-review codebase-design diagnosing-bugs domain-modeling \
-    handoff claude-handoff implement implement-spec improve-codebase-architecture \
-    prototype research retro setup-matt-pocock-skills tdd teach \
-    to-questionnaire to-spec to-tickets triage wait-what wizard writing-for-agents
-
-add vercel-labs/agent-browser agent-browser
-add backnotprop/pstack unslop
-add ayghri/i-have-adhd i-have-adhd
-add schpet/linear-cli linear-cli
-add vercel-labs/skills find-skills
-add GoogleChrome/modern-web-guidance modern-web-guidance
-add anthropics/skills frontend-design algorithmic-art
-add 1Password/1password-claude-plugin 1password-environments
-add kepano/obsidian-skills \
-    defuddle json-canvas knap obsidian-bases obsidian-cli obsidian-headless obsidian-markdown
+# Uninstall every skills.sh-tracked skill the manifest no longer lists, the way
+# rulesync drops unlisted MCP servers. A source listed with '*' keeps all its skills.
+unlisted=()
+while IFS= read -r name; do unlisted+=("$name"); done < <(python3 - "$HOME/.agents/.skill-lock.json" <<'PY'
+import json, sys
+from pathlib import Path
+manifest = json.loads({{ .uniform.skills | toJson | squote }})
+lock = Path(sys.argv[1])
+wanted = {entry['source'].lower(): set(entry['skills']) for entry in manifest}
+for name, record in (json.loads(lock.read_text()).get('skills', {}) if lock.exists() else {}).items():
+    keep = wanted.get(record.get('source', '').lower(), set())
+    if '*' not in keep and name not in keep:
+        print(name)
+PY
+)
+if [ "${#unlisted[@]}" -gt 0 ]; then
+  echo "Removing skills the manifest no longer lists: ${unlisted[*]}"
+  npx -y skills@latest remove -g -y "${unlisted[@]}"
+fi
 # Global installs replace agent links. Restore the editable Codex/Claude checkout
 # last, including when only this hook changes; lock ownership remains Mezzle/skills.
 {{ template "install-mezzle-skills.sh" . }}

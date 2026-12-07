@@ -1,0 +1,316 @@
+#!/usr/bin/env python3
+"""Manage the uniform: the pieces every harness wears (see GLOSSARY.md).
+
+  uniform status                       what each harness has; exit 1 if any is out of uniform
+  uniform apply [--force]              apply the uniform's sources, then rerun hooks 05 and 06;
+                                       --force overwrites hand-edited targets without asking
+  uniform mcp add NAME --url URL       add an HTTP MCP server
+  uniform mcp add NAME -- CMD [ARG..]  add a stdio MCP server (listed only where CMD exists)
+  uniform mcp remove NAME
+  uniform skill add SOURCE [SKILL..]   no SKILL means every skill in SOURCE
+  uniform skill remove SOURCE [SKILL..]  no SKILL means the whole SOURCE
+
+The add and remove commands edit .chezmoidata/uniform.json in the chezmoi source
+and print the diff; `uniform apply` puts the change on this machine. Instruction
+rules and subagents are files: add or delete them under
+dot_config/uniform/dot_rulesync/ in the source. Needs Python 3.11+.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tomllib
+
+HOME = Path.home()
+HOOKS = ['run_onchange_after_05-agent-skills.sh.tmpl', 'run_onchange_after_06-uniform.sh.tmpl']
+
+
+class Harness:
+    def __init__(self, name, target, skills_name, mcp, agents):
+        self.name, self.target, self.skills_name = name, target, skills_name
+        self.mcp, self.agents = mcp, agents
+
+
+HARNESSES = [
+    Harness('Claude Code', 'claudecode', 'Claude Code', '.claude.json', '.claude/agents'),
+    Harness('Codex', 'codexcli', 'Codex', '.codex/config.toml', '.codex/agents'),
+    # rulesync updates opencode.json when it exists and writes opencode.jsonc otherwise.
+    Harness('OpenCode', 'opencode', 'OpenCode', '.config/opencode/opencode.json*', '.config/opencode/agents'),
+    Harness('pi', 'pi', 'Pi', '.pi/agent/mcp.json', None),
+    Harness('Antigravity', 'antigravity-cli', 'Antigravity', '.gemini/config/mcp_config.json',
+            '.gemini/config/agents'),
+]
+# Where rulesync writes for each harness, to attribute its --check plan.
+PREFIXES = {'.claude': 'claudecode', '.codex': 'codexcli', '.config/opencode': 'opencode',
+            '.pi': 'pi', '.gemini': 'antigravity-cli'}
+
+
+def run(*args, check=True, **kwargs):
+    result = subprocess.run(args, text=True, capture_output=True, **kwargs)
+    if check and result.returncode:
+        sys.exit(f'{" ".join(map(str, args))}: exit {result.returncode}\n{result.stdout}{result.stderr}')
+    return result
+
+
+def source_dir():
+    return Path(run('chezmoi', 'source-path').stdout.strip())
+
+
+def data_path():
+    return source_dir() / '.chezmoidata/uniform.json'
+
+
+def load():
+    return json.loads(data_path().read_text())
+
+
+def save(data):
+    path = data_path()
+    path.write_text(json.dumps(data, indent=2) + '\n')
+    diff = run('git', '-C', str(path.parent.parent), 'diff', '--', str(path), check=False).stdout
+    print(diff or f'Wrote {path}')
+    print('Run `uniform apply` to put it on this machine.')
+
+
+# --- mutations ---------------------------------------------------------------
+
+def mcp_add(args):
+    data = load()
+    servers = data['uniform']['mcp']
+    if args.name in servers:
+        sys.exit(f'{args.name} is already in the uniform; remove it first.')
+    if bool(args.url) == bool(args.command):
+        sys.exit('Give either --url URL or -- COMMAND [ARGS...].')
+    if args.url:
+        servers[args.name] = {'type': 'http', 'url': args.url}
+    else:
+        server = {'command': args.command[0]}
+        if args.command[1:]:
+            server['args'] = args.command[1:]
+        servers[args.name] = server
+    save(data)
+
+
+def mcp_remove(args):
+    data = load()
+    if data['uniform']['mcp'].pop(args.name, None) is None:
+        sys.exit(f'{args.name} is not in the uniform.')
+    save(data)
+
+
+def skill_add(args):
+    data = load()
+    skills = args.skills or ['*']
+    for entry in data['uniform']['skills']:
+        if entry['source'].lower() == args.source.lower():
+            have = entry['skills']
+            if '*' in have or '*' in skills:
+                entry['skills'] = ['*']
+            else:
+                entry['skills'] = have + [s for s in skills if s not in have]
+            if entry['skills'] == have:
+                sys.exit(f'{args.source} already lists {" ".join(skills)}.')
+            break
+    else:
+        data['uniform']['skills'].append({'source': args.source, 'skills': skills})
+    save(data)
+
+
+def skill_remove(args):
+    data = load()
+    entries = data['uniform']['skills']
+    for i, entry in enumerate(entries):
+        if entry['source'].lower() == args.source.lower():
+            break
+    else:
+        sys.exit(f'{args.source} is not in the manifest.')
+    if args.skills:
+        missing = [s for s in args.skills if s not in entry['skills']]
+        if missing:
+            sys.exit(f'{args.source} does not list {" ".join(missing)}.')
+        entry['skills'] = [s for s in entry['skills'] if s not in args.skills]
+    if not args.skills or not entry['skills']:
+        del entries[i]
+    save(data)
+
+
+# --- apply ------------------------------------------------------------------
+
+UNIFORM_TARGETS = ['.config/uniform', '.claude/settings.json']
+
+
+def apply(args):
+    """Apply only the uniform's targets (not every hook), then rerun hooks 05 and 06:
+    chezmoi reruns them only when a source changes, so drift would otherwise stay."""
+    targets = [HOME / t for t in UNIFORM_TARGETS]
+    for target in targets:
+        target.parent.mkdir(parents=True, exist_ok=True)  # chezmoi needs each parent
+    force = ['--force'] if args.force else []
+    subprocess.run(['chezmoi', 'apply', *force, *map(str, targets)], check=True)
+    for hook in HOOKS:
+        template = (source_dir() / '.chezmoiscripts' / hook).read_text()
+        script = run('chezmoi', 'execute-template', input=template).stdout
+        print(f'==> {hook}')
+        subprocess.run(['bash', '-c', script], check=True)
+
+
+# --- status -----------------------------------------------------------------
+
+def read_mcp(harness):
+    path = next(HOME.glob(harness.mcp), None)
+    if path is None:
+        return set()
+    if path.suffix == '.toml':
+        return set(tomllib.loads(path.read_text()).get('mcp_servers', {}))
+    data = json.loads(path.read_text())
+    if harness.target == 'opencode':
+        mcp = data.get('mcp', {})
+        return set(mcp.get('servers', {})) | (set(mcp) - {'servers'})
+    return set(data.get('mcpServers', {}))
+
+
+def expected_mcp():
+    rendered = json.loads(run('chezmoi', 'execute-template', '{{ template "uniform-mcp.jsonc" . }}').stdout)
+    shared = set(rendered.get('mcpServers', {}))
+    return {h.target: shared | set(rendered.get(h.target, {}).get('mcpServers', {})) for h in HARNESSES}
+
+
+def rulesync_plan():
+    """Files rulesync would rewrite, by harness target; None when the uniform isn't applied."""
+    uniform = HOME / '.config/uniform'
+    if not (uniform / '.rulesync').is_dir():
+        return None
+    hook = (source_dir() / '.chezmoiscripts' / HOOKS[1]).read_text()
+    tool = re.search(r'exec (npm:rulesync@\S+)', hook).group(1)
+    result = run(str(HOME / '.local/bin/mise'), 'exec', tool, '--', 'rulesync', '--json',
+                 'generate', '--check', cwd=uniform, check=False)
+    plan = {}
+    try:
+        report = json.loads(result.stdout.strip() or result.stderr)  # failures go to stderr
+    except json.JSONDecodeError:
+        sys.exit(f'rulesync --check failed:\n{result.stdout}{result.stderr}')
+    if report.get('success'):
+        return plan
+    operations = report.get('error', {}).get('details', {}).get('plan', {}).get('operations')
+    if operations is None:
+        sys.exit(f'rulesync --check failed: {report.get("error")}')
+    for op in operations:
+        target = next((t for p, t in PREFIXES.items() if op['path'].startswith(p + '/')
+                       or op['path'] == p + '.json'), None)
+        plan.setdefault(target, []).append(op)
+    return plan
+
+
+def skills_status():
+    """Each harness's skills by skills.sh, and what the manifest expects."""
+    listed = json.loads(run('npx', '-y', 'skills@latest', 'ls', '-g', '--json').stdout or '[]')
+    manifest = load()['uniform']['skills']
+    expected = set()
+    everything = {e['source'].lower() for e in manifest if '*' in e['skills']}
+    for entry in manifest:
+        expected |= {s for s in entry['skills'] if s != '*'}
+    lock = HOME / '.agents/.skill-lock.json'
+    if lock.exists():
+        for name, record in json.loads(lock.read_text()).get('skills', {}).items():
+            if record.get('source', '').lower() in everything:
+                expected.add(name)
+    has = {h.skills_name: {s['name'] for s in listed if h.skills_name in s.get('agents', [])}
+           for h in HARNESSES}
+    return has, expected
+
+
+def plugin_flags():
+    """Claude plugins enabled here that the uniform's settings.json doesn't enable."""
+    live = HOME / '.claude/settings.json'
+    if not live.exists():
+        return []
+    wanted = run('chezmoi', 'cat', str(live), check=False)
+    wanted = json.loads(wanted.stdout).get('enabledPlugins', {}) if wanted.returncode == 0 else {}
+    enabled = json.loads(live.read_text()).get('enabledPlugins', {})
+    return sorted(p for p, on in enabled.items() if on and not wanted.get(p))
+
+
+def pending():
+    """Uniform sources chezmoi hasn't applied yet."""
+    out = run('chezmoi', 'status', *(str(HOME / t) for t in UNIFORM_TARGETS), check=False).stdout
+    return [line for line in out.splitlines() if line.strip()]
+
+
+def status(_args):
+    out = False
+    waiting = pending()
+    if waiting:
+        out = True
+        print('Source changes not applied yet (run `uniform apply`):')
+        print('\n'.join(f'  {line}' for line in waiting))
+    want_mcp = expected_mcp()
+    plan = rulesync_plan()
+    if plan is None:
+        out = True
+        print('~/.config/uniform is missing: the uniform has never been applied here.')
+        plan = {}
+    has_skills, want_skills = skills_status()
+    plugins = plugin_flags()
+    for h in HARNESSES:
+        flags = []
+        mcp = read_mcp(h)
+        if extra := sorted(mcp - want_mcp[h.target]):
+            flags.append(f'MCP servers outside the uniform (next apply removes): {", ".join(extra)}')
+        if missing := sorted(want_mcp[h.target] - mcp):
+            flags.append(f'MCP servers missing: {", ".join(missing)}')
+        for op in plan.get(h.target, []):
+            if op['feature'] != 'mcp' or not (extra or missing):
+                flags.append(f'{op["feature"]}: ~/{op["path"]} differs from the uniform')
+        skills = has_skills[h.skills_name]
+        if extra := sorted(skills - want_skills):
+            flags.append(f'skills outside the uniform: {", ".join(extra)}')
+        if missing := sorted(want_skills - skills):
+            flags.append(f'skills missing: {", ".join(missing)}')
+        if h.target == 'claudecode' and plugins:
+            flags.append(f'plugins outside the uniform: {", ".join(plugins)}')
+        agents = sorted(p.stem for p in (HOME / h.agents).glob('*') if p.is_file()) if h.agents else None
+        out |= bool(flags)
+        print(f'\n{h.name}: {"OUT OF UNIFORM" if flags else "in uniform"}')
+        print(f'  MCP servers: {", ".join(sorted(mcp)) or "none"}')
+        print(f'  subagents: {"not carried" if agents is None else ", ".join(agents) or "none"}')
+        print(f'  skills: {len(skills)}')
+        for flag in flags:
+            print(f'  ! {flag}')
+    for op in plan.get(None, []):
+        out = True
+        print(f'\n! {op["feature"]}: ~/{op["path"]} differs from the uniform')
+    return 1 if out else 0
+
+
+def main():
+    parser = argparse.ArgumentParser(prog='uniform', description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(required=True)
+    sub.add_parser('status').set_defaults(func=status)
+    apply_parser = sub.add_parser('apply')
+    apply_parser.add_argument('--force', action='store_true')
+    apply_parser.set_defaults(func=apply)
+    mcp = sub.add_parser('mcp').add_subparsers(required=True)
+    add = mcp.add_parser('add')
+    add.add_argument('name')
+    add.add_argument('--url')
+    add.add_argument('command', nargs='*')
+    add.set_defaults(func=mcp_add)
+    remove = mcp.add_parser('remove')
+    remove.add_argument('name')
+    remove.set_defaults(func=mcp_remove)
+    skill = sub.add_parser('skill').add_subparsers(required=True)
+    for name, func in [('add', skill_add), ('remove', skill_remove)]:
+        p = skill.add_parser(name)
+        p.add_argument('source')
+        p.add_argument('skills', nargs='*')
+        p.set_defaults(func=func)
+    args = parser.parse_args()
+    sys.exit(args.func(args) or 0)
+
+
+if __name__ == '__main__':
+    main()

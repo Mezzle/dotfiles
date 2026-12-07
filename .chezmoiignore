@@ -2,6 +2,7 @@
 .github/
 LICENSE
 README.md
+GLOSSARY.md
 install.sh
 key.txt.age
 {{ if not .devMachine -}}

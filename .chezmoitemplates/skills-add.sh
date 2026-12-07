@@ -1,5 +1,5 @@
-# Harnesses that receive global skills.sh installs.
-agents=(claude-code codex opencode cursor droid gemini-cli pi antigravity)
+# The harnesses that wear the uniform (GLOSSARY.md), by their skills.sh names.
+agents=(claude-code codex opencode pi antigravity)
 
 add() {
     local source="$1"

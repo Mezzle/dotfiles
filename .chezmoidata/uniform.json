@@ -1,0 +1,137 @@
+{
+  "uniform": {
+    "mcp": {
+      "posthog": {
+        "type": "http",
+        "url": "https://mcp.posthog.com/mcp"
+      },
+      "deja": {
+        "command": "~/.local/bin/deja",
+        "args": [
+          "mcp"
+        ]
+      },
+      "1password": {
+        "command": "1password-mcp"
+      },
+      "pencil": {
+        "command": "/Applications/Pen.app/Contents/Resources/app.asar.unpacked/out/mcp-server-darwin-arm64",
+        "args": [
+          "--app",
+          "desktop",
+          "--agent"
+        ],
+        "harnessArgs": {
+          "claudecode": [
+            "claudeCodeCLI"
+          ],
+          "codexcli": [
+            "codexCLI"
+          ],
+          "opencode": [
+            "openCodeCLI"
+          ]
+        }
+      }
+    },
+    "skills": [
+      {
+        "source": "Mezzle/skills",
+        "skills": [
+          "*"
+        ]
+      },
+      {
+        "source": "mattpocock/skills",
+        "skills": [
+          "grilling",
+          "grill-me",
+          "grill-with-docs",
+          "code-review",
+          "codebase-design",
+          "diagnosing-bugs",
+          "domain-modeling",
+          "handoff",
+          "claude-handoff",
+          "implement",
+          "implement-spec",
+          "improve-codebase-architecture",
+          "prototype",
+          "research",
+          "retro",
+          "setup-matt-pocock-skills",
+          "tdd",
+          "teach",
+          "to-questionnaire",
+          "to-spec",
+          "to-tickets",
+          "triage",
+          "wait-what",
+          "wizard",
+          "writing-for-agents"
+        ]
+      },
+      {
+        "source": "vercel-labs/agent-browser",
+        "skills": [
+          "agent-browser"
+        ]
+      },
+      {
+        "source": "backnotprop/pstack",
+        "skills": [
+          "unslop"
+        ]
+      },
+      {
+        "source": "ayghri/i-have-adhd",
+        "skills": [
+          "i-have-adhd"
+        ]
+      },
+      {
+        "source": "schpet/linear-cli",
+        "skills": [
+          "linear-cli"
+        ]
+      },
+      {
+        "source": "vercel-labs/skills",
+        "skills": [
+          "find-skills"
+        ]
+      },
+      {
+        "source": "GoogleChrome/modern-web-guidance",
+        "skills": [
+          "modern-web-guidance"
+        ]
+      },
+      {
+        "source": "anthropics/skills",
+        "skills": [
+          "frontend-design",
+          "algorithmic-art"
+        ]
+      },
+      {
+        "source": "1Password/1password-claude-plugin",
+        "skills": [
+          "1password-environments"
+        ]
+      },
+      {
+        "source": "kepano/obsidian-skills",
+        "skills": [
+          "defuddle",
+          "json-canvas",
+          "knap",
+          "obsidian-bases",
+          "obsidian-cli",
+          "obsidian-headless",
+          "obsidian-markdown"
+        ]
+      }
+    ]
+  }
+}

@@ -9,9 +9,9 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-AGENTS = ['claude-code', 'codex', 'opencode', 'cursor', 'droid', 'gemini-cli', 'pi', 'antigravity']
-PATHS = ['.claude/skills', '.codex/skills', '.config/opencode/skills', '.cursor/skills',
-         '.factory/skills', '.gemini/skills', '.pi/agent/skills', '.gemini/config/skills']
+AGENTS = ['claude-code', 'codex', 'opencode', 'pi', 'antigravity']
+PATHS = ['.claude/skills', '.codex/skills', '.config/opencode/skills', '.pi/agent/skills',
+         '.gemini/config/skills']
 
 # Models canonical copies, per-agent links, and source-based update records. This
 # deliberately does not invoke npm or claim to integration-test skills.sh itself.
@@ -19,14 +19,36 @@ STUB = r'''#!/usr/bin/env python3
 import json, os, pathlib, shutil, sys
 home = pathlib.Path(os.environ['HOME'])
 args = sys.argv[1:]
+state_file = home / 'sources.json'
+state = json.loads(state_file.read_text()) if state_file.exists() else {}
+lock = home / '.agents/.skill-lock.json'
+
+
+def save():
+    state_file.write_text(json.dumps(state))
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.write_text(json.dumps({'skills': {n: {'source': s} for n, s in state.items()}}))
+
+
+if args[:3] == ['-y', 'skills@latest', 'remove']:
+    assert args[3:5] == ['-g', '-y'], args
+    with (home / 'calls.jsonl').open('a') as log:
+        log.write(json.dumps(['remove', args[5:]]) + '\n')
+    for name in args[5:]:
+        del state[name]
+        shutil.rmtree(home / '.agents/skills' / name, ignore_errors=True)
+        for directory in json.loads(os.environ['TEST_PATHS']):
+            target = home / directory / name
+            if target.is_symlink():
+                target.unlink()
+    save()
+    sys.exit()
 assert args[:3] == ['-y', 'skills@latest', 'add'], args
 assert args[4:6] == ['-g', '-y'], args
 agents = args[args.index('-a') + 1:args.index('-s')]
 assert agents == json.loads(os.environ['TEST_AGENTS'])
 source = args[3]
 selected = args[args.index('-s') + 1:]
-state_file = home / 'sources.json'
-state = json.loads(state_file.read_text()) if state_file.exists() else {}
 with (home / 'calls.jsonl').open('a') as log:
     log.write(json.dumps([source, selected]) + '\n')
 if selected == ['*']:
@@ -46,7 +68,7 @@ for name in selected:
         elif target.exists():
             shutil.rmtree(target)
         target.symlink_to(canonical)
-state_file.write_text(json.dumps(state))
+save()
 '''
 
 
@@ -117,16 +139,23 @@ def main():
                     assert (target / 'SKILL.md').read_text() == 'Mezzle/skills'
             calls = [json.loads(line) for line in (home / 'calls.jsonl').read_text().splitlines()]
             for remote, selection in calls:
+                if remote == 'remove':
+                    assert selection == ['stale'], selection
                 if remote == 'mattpocock/skills':
                     assert 'wayfinder' not in selection
                     assert 'triage' in selection and 'setup-matt-pocock-skills' in selection
 
-        # Start with stale upstream ownership, then exercise initial order and reruns.
-        (home / 'sources.json').write_text(json.dumps({'wayfinder': 'mattpocock/skills'}))
+        # Start with stale upstream ownership and a skill the manifest doesn't list,
+        # then exercise initial order and reruns.
+        (home / 'sources.json').write_text(json.dumps(
+            {'wayfinder': 'mattpocock/skills', 'stale': 'someone/else'}))
         for hook in [*hooks, *hooks, hooks[1], hooks[0]]:
             run('bash', str(hook), env=env)
             if (home / 'calls.jsonl').exists():
                 check()
+        # Hook 05 uninstalled the unlisted skill, once.
+        assert 'stale' not in json.loads((home / 'sources.json').read_text())
+        assert sum(line.startswith('["remove"') for line in (home / 'calls.jsonl').read_text().splitlines()) == 1
         # Simulated update reinstalls from recorded sources, as the CLI does.
         state = json.loads((home / 'sources.json').read_text())
         for remote in sorted(set(state.values())):
@@ -219,8 +248,8 @@ def main():
         run('bash', str(hooks[0]), env=hook_env)
         assert not (editable / 'NEW2').exists(), 'hook 04 pulled into a dirty checkout'
         check()
-    print('PASS: rendering, syntax, readiness, stale-owner migration, eight harnesses, '
-          'checkout fast-forward with one refresh per revision, offline, ignored-file and dirty-checkout fallbacks, '
+    print('PASS: rendering, syntax, readiness, stale-owner migration, five harnesses, '
+          'unlisted-skill pruning, checkout fast-forward with one refresh per revision, offline, ignored-file and dirty-checkout fallbacks, '
           'hook ordering/reruns, editable links, and simulated source-based refresh')
 
 
