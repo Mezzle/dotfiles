@@ -28,6 +28,12 @@ Library/Application Support/Code/User/settings.json
 {{ if not (or (index . "npmGithubTokenRef") (index . "npmjsTokenRef")) -}}
 .npmrc
 {{ end -}}
+{{ if not (index . "githubTokenRef") -}}
+.zshrc.d/99-github-token.zsh
+.config/mise/github_tokens.toml
+{{ else if not .devMachine -}}
+.config/mise/github_tokens.toml
+{{ end -}}
 {{ if ne .chezmoi.os "darwin" -}}
 Library
 Library/**

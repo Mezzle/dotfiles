@@ -87,3 +87,6 @@ data:
 {{ with (index . "npmjsTokenRef") }}
   npmjsTokenRef: {{ . | quote }}
 {{ end }}
+{{ with (index . "githubTokenRef") }}
+  githubTokenRef: {{ . | quote }}
+{{ end }}

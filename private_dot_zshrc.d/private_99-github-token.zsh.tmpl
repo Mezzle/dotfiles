@@ -1,0 +1,3 @@
+# chezmoi checks this variable before $GITHUB_TOKEN. Setting the chezmoi-only
+# name keeps gh and git on their keyring accounts.
+export CHEZMOI_GITHUB_ACCESS_TOKEN={{ onepasswordRead .githubTokenRef | quote }}
