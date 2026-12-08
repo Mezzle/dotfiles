@@ -38,7 +38,7 @@ for name, record in (json.loads(lock.read_text()).get('skills', {}) if lock.exis
 PY
 )
 unlisted=()
-[ -z "$names" ] || mapfile -t unlisted <<<"$names"
+while IFS= read -r name; do if [ -n "$name" ]; then unlisted+=("$name"); fi; done <<<"$names"
 if [ "${#unlisted[@]}" -gt 0 ]; then
   echo "Removing skills the manifest no longer lists: ${unlisted[*]}"
   npx -y skills@latest remove -g -y "${unlisted[@]}"
