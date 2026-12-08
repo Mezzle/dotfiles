@@ -107,10 +107,14 @@ def mcp_remove(args):
     save(data)
 
 
+def portable(source):
+    """A local source under HOME is stored as ~/..., so it stays portable across machines."""
+    return '~/' + source[len(f'{HOME}/'):] if source.startswith(f'{HOME}/') else source
+
+
 def skill_add(args):
     data = load()
-    if args.source.startswith(f'{HOME}/'):  # a local source stays portable across machines
-        args.source = '~/' + args.source[len(f'{HOME}/'):]
+    args.source = portable(args.source)
     skills = args.skills or ['*']
     for entry in data['uniform']['skills']:
         if entry['source'].lower() == args.source.lower():
@@ -129,6 +133,7 @@ def skill_add(args):
 
 def skill_remove(args):
     data = load()
+    args.source = portable(args.source)
     entries = data['uniform']['skills']
     for i, entry in enumerate(entries):
         if entry['source'].lower() == args.source.lower():

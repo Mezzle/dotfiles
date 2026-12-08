@@ -187,7 +187,7 @@ def main():
         uniform('apply', '--force')
         assert uniform('status').count('in uniform') == 5
         assert json.loads((home / 'skills-state.json').read_text())['mine']['source'] == str(home / 'mine')
-        uniform('skill', 'remove', '~/mine')
+        uniform('skill', 'remove', str(home / 'mine'))  # as added, by absolute path
         uniform('apply', '--force')
         assert 'mine' not in json.loads((home / 'skills-state.json').read_text())
 

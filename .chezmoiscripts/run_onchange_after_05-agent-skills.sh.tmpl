@@ -23,8 +23,8 @@ add {{ $source | squote }}{{ range .skills }} {{ . | squote }}{{ end }}
 # rulesync drops unlisted MCP servers. A source listed with '*' keeps all its skills.
 # A skill the manifest names is kept whatever source the lock records, because
 # skills.sh records the new name when a repository moves.
-unlisted=()
-while IFS= read -r name; do unlisted+=("$name"); done < <(python3 - "$HOME/.agents/.skill-lock.json" <<'PY'
+# Captured first, so a failure here stops the hook instead of pruning nothing.
+names=$(python3 - "$HOME/.agents/.skill-lock.json" <<'PY'
 import json, os, sys
 from pathlib import Path
 manifest = json.loads({{ .uniform.skills | toJson | squote }})
@@ -37,6 +37,8 @@ for name, record in (json.loads(lock.read_text()).get('skills', {}) if lock.exis
         print(name)
 PY
 )
+unlisted=()
+[ -z "$names" ] || mapfile -t unlisted <<<"$names"
 if [ "${#unlisted[@]}" -gt 0 ]; then
   echo "Removing skills the manifest no longer lists: ${unlisted[*]}"
   npx -y skills@latest remove -g -y "${unlisted[@]}"
