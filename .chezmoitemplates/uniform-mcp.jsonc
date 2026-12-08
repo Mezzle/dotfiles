@@ -1,23 +1,38 @@
-{{- /* MCP servers for every harness in rulesync.jsonc. rulesync replaces each
-harness's whole server list, so a server missing here is removed from all of them.
-Each server is listed only where its command exists on this machine. */ -}}
-{{- $deja := joinPath .chezmoi.homeDir ".local/bin/deja" -}}
-{{- $pencil := "/Applications/Pen.app/Contents/Resources/app.asar.unpacked/out/mcp-server-darwin-arm64" -}}
-{{- $shared := dict "posthog" (dict "type" "http" "url" "https://mcp.posthog.com/mcp") -}}
-{{- if stat $deja -}}
-{{-   $_ := set $shared "deja" (dict "command" $deja "args" (list "mcp")) -}}
+{{- /* Renders .uniform.mcp from .chezmoidata/uniform.json for every harness in
+rulesync.jsonc. rulesync replaces each harness's whole server list, so a server
+missing here is removed from all of them. A server with a command is listed only
+where that command exists on this machine; a leading ~/ means this HOME. A server
+with harnessArgs goes only to those harnesses, each with its own args appended. */ -}}
+{{- $shared := dict -}}
+{{- $harnesses := dict -}}
+{{- range $name, $server := .uniform.mcp -}}
+{{-   $server = omit $server "harnessArgs" -}}
+{{-   $present := true -}}
+{{-   if hasKey $server "command" -}}
+{{-     $command := $server.command -}}
+{{-     if hasPrefix "~/" $command -}}
+{{-       $command = joinPath $.chezmoi.homeDir (trimPrefix "~/" $command) -}}
+{{-       $_ := set $server "command" $command -}}
+{{-     end -}}
+{{-     if hasPrefix "/" $command -}}
+{{-       $present = stat $command -}}
+{{-     else -}}
+{{-       $present = lookPath $command -}}
+{{-     end -}}
+{{-   end -}}
+{{-   if $present -}}
+{{-     if hasKey (index $.uniform.mcp $name) "harnessArgs" -}}
+{{-       range $harness, $args := (index $.uniform.mcp $name).harnessArgs -}}
+{{-         if not (hasKey $harnesses $harness) -}}{{ $_ := set $harnesses $harness (dict) }}{{ end -}}
+{{-         $_ := set (index $harnesses $harness) $name (merge (dict "args" (concat ($server.args | default list) $args)) $server) -}}
+{{-       end -}}
+{{-     else -}}
+{{-       $_ := set $shared $name $server -}}
+{{-     end -}}
+{{-   end -}}
 {{- end -}}
-{{- if lookPath "1password-mcp" -}}
-{{-   $_ := set $shared "1password" (dict "command" "1password-mcp") -}}
+{{- $out := dict "mcpServers" $shared -}}
+{{- range $harness, $servers := $harnesses -}}
+{{-   $_ := set $out $harness (dict "mcpServers" $servers) -}}
 {{- end -}}
-{{- /* Pencil takes a different --agent per harness; pi and Antigravity have no
-known value, so they don't get it. */ -}}
-{{- $claude := dict -}}
-{{- $codex := dict -}}
-{{- $opencode := dict -}}
-{{- if stat $pencil -}}
-{{-   $_ := set $claude "pencil" (dict "command" $pencil "args" (list "--app" "desktop" "--agent" "claudeCodeCLI")) -}}
-{{-   $_ := set $codex "pencil" (dict "command" $pencil "args" (list "--app" "desktop" "--agent" "codexCLI")) -}}
-{{-   $_ := set $opencode "pencil" (dict "command" $pencil "args" (list "--app" "desktop" "--agent" "openCodeCLI")) -}}
-{{- end -}}
-{{- dict "mcpServers" $shared "claudecode" (dict "mcpServers" $claude) "codexcli" (dict "mcpServers" $codex) "opencode" (dict "mcpServers" $opencode) | toPrettyJson }}
+{{- $out | toPrettyJson }}

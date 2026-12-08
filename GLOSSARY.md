@@ -13,9 +13,13 @@ A program that drives one or more **Harnesses** without owning their config, suc
 _Avoid_: harness, UI
 
 **Uniform**:
-The instructions, subagents, MCP servers and skills every **Harness** presents to the user the same way, however different the harnesses are underneath. A harness whose toolkit lacks a piece, such as pi with subagents, simply doesn't carry it.
+The **Pieces** every **Harness** presents to the user the same way, however different the harnesses are underneath. A harness whose toolkit lacks a kind of piece, such as pi with subagents, simply doesn't carry it.
 _Avoid_: gangline, harness parity, harness sync, agent sync, agent portability
 
+**Piece**:
+One thing the **Uniform** carries: an instruction rule, a subagent, an MCP server or a skill.
+_Avoid_: capability, item, kit
+
 **Out of uniform**:
-A **Harness** that has drifted from the **Uniform**, such as one with an MCP server added by hand.
+A **Harness** that presents something the **Uniform** doesn't list, or lacks a **Piece** it should carry, whatever caused it: an MCP server added by hand, or a plugin that brings its own skills or servers.
 _Avoid_: drift, out of sync

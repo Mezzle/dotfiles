@@ -119,38 +119,62 @@ uniform (see [GLOSSARY.md](GLOSSARY.md)), and each piece reaches every harness
 by the same route. Model, effort, permissions and status line stay each
 harness's own.
 
-| Capability | Source | Written by |
+| Piece | Source | Written by |
 |---|---|---|
-| Global instructions | `dot_config/uniform/dot_rulesync/exact_rules/` | hook 06 ([rulesync](https://github.com/dyoshikawa/rulesync)) |
+| Instruction rules | `dot_config/uniform/dot_rulesync/exact_rules/` | hook 06 ([rulesync](https://github.com/dyoshikawa/rulesync)) |
 | Subagents | `dot_config/uniform/dot_rulesync/exact_subagents/` | hook 06 |
-| MCP servers | `.chezmoitemplates/uniform-mcp.jsonc` | hook 06 |
-| Skills | hook 05's manifest | skills.sh |
+| MCP servers | `.uniform.mcp` in `.chezmoidata/uniform.json` | hook 06 |
+| Skills | `.uniform.skills` in `.chezmoidata/uniform.json` | hook 05 (skills.sh) |
 
 Edit those sources, never the generated files (`~/.claude/CLAUDE.md`,
 `~/.claude.json`, `~/.codex/AGENTS.md`, `~/.codex/config.toml` and so on).
+`uniform` (in `~/.local/bin`) does the day-to-day work:
+
+```sh
+uniform status                    # what each harness has; flags any out of uniform
+uniform mcp add NAME --url URL    # or: uniform mcp add NAME -- CMD ARGS...
+uniform mcp remove NAME
+uniform skill add SOURCE [SKILL...]     # no SKILL: the whole source
+uniform skill remove SOURCE [SKILL...]
+uniform apply [--force]           # put this machine back in uniform
+```
+
+The add and remove commands only edit the source and print the diff; commit it
+and run `uniform apply`. Hooks 04 and 05 link Mezzle/skills from `~/dev/skills`
+whatever the manifest says, so removing that source doesn't remove its skills. To add or remove an instruction rule or a subagent,
+add or delete its file in the source directories above. A plain `chezmoi apply`
+reruns hooks 05 and 06 only when a source changes, so a hand-added server
+survives it; `uniform apply` reruns them every time.
 
 - rulesync replaces each harness's whole MCP server list, so a server added by
   hand, or by an app such as ChatGPT's `node_repl` in Codex, is removed on the
-  next run. Add it to the template instead.
-- The template lists `deja`, `1password-mcp` and Pencil only on machines where
-  they are installed. Pencil takes a different `--agent` value per harness and
-  has none known for pi or Antigravity. PostHog's remote server needs one
-  OAuth sign-in per harness.
+  next run. Add it with `uniform mcp add` instead.
+- A server with a `command` is listed only on machines where that command
+  exists (`deja`, `1password-mcp` and Pencil today). A server with
+  `harnessArgs` goes only to those harnesses: Pencil takes a different
+  `--agent` value per harness and has none known for pi or Antigravity.
+  PostHog's remote server needs one OAuth sign-in per harness.
 - pi has no subagents, so it doesn't get `tldraw-offline`.
 - PostHog's skills, commands and write-confirmation hook ship only in its Claude
   plugin, so Claude keeps that plugin. `deniedMcpServers` blocks the plugin's
   own copy of the server, so Claude uses the synced `posthog` like everyone else.
 - Not ported: claude.ai connectors and app-bundled plugins (ChatGPT's Codex
   plugins), which their apps manage.
-- Validate without touching the real HOME: `python3 tests/uniform.py`.
+- Hook 05 uninstalls any skills.sh-tracked skill the manifest no longer lists.
+  Skills installed outside skills.sh show in `uniform status`; remove them by hand.
+- A skill source can be a local directory (`~/skills/tldraw-offline`, which the
+  tldraw app writes). It's installed only where that directory exists, and
+  skills.sh copies it, so run `uniform apply` after the app updates it.
+- Validate without touching the real HOME: `python3 tests/uniform.py` and
+  `python3 tests/uniform-script.py`.
 
 Claude's settings and status line are tracked as ordinary files. Deja hooks and
 commands are deliberately excluded. Project-derived Claude auto-mode
 environment assumptions are excluded from global settings.
 `cleanupPeriodDays` is 3650 so Claude Code keeps transcripts until the session
 archive (`Mezzle/hansard`) collects them; the default sweep deletes them after 30 days.
-Skills are installed by the manifest in `.chezmoiscripts`; external writing uses
-`unslop`.
+Skills are installed by the manifest in `.chezmoidata/uniform.json`; external
+writing uses `unslop`.
 
 ### Skill sources and updates
 
@@ -163,8 +187,8 @@ the checkout's revision differs from the last one installed, it reinstalls
 Mezzle/skills from GitHub for the other harnesses. It then links promoted Mezzle
 skills and the security-review draft from the checkout into Codex and Claude, so
 merged skills, including new ones, arrive with `chezmoi apply` or
-`chezmoi update`. Hook 05 installs the global manifest for all eight configured
-harnesses, then restores those editable links using the same template.
+`chezmoi update`. Hook 05 installs the global manifest for the five harnesses,
+then restores those editable links using the same template.
 
 `brewup` refreshes third-party skills: it runs `npx skills update -g -y`, then
 `chezmoi update`, whose hook 04 restores the editable links.
