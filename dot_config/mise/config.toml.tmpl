@@ -25,6 +25,12 @@ yt-dlp = "latest"
 "npm:t3" = "latest"
 # OpenCode 2 moved to @opencode/cli; opencode-ai still publishes version 1.
 "npm:@opencode/cli" = { version = "latest", allow_builds = ["@opencode/cli"] }
+# Antigravity's CLI isn't on npm; Mise's registry fetches Google's release (`agy`).
+antigravity-cli = "latest"
+
+[env]
+# Mise owns agy's version, as Homebrew's cask does with the same switch.
+AGY_CLI_DISABLE_AUTO_UPDATE = "true"
 
 [settings]
 # package.json remains the source of truth when a repository pins pnpm.
