@@ -14,8 +14,16 @@
   },
   "enabledPlugins": {
     "posthog@claude-plugins-official": true,
-    "modern-web-guidance@synced": false
-  },
+    "modern-web-guidance@synced": false{{ if .work }},
+    "c4u-brain@c4u": true,
+    "c4u-devkit@c4u": true{{ end }}
+  },{{ if .work }}
+  "extraKnownMarketplaces": {
+    "c4u": {
+      "source": { "source": "github", "repo": "chemist4u/skills" },
+      "autoUpdate": true
+    }
+  },{{ end }}
   "deniedMcpServers": [
     { "serverName": "plugin:posthog:posthog" }
   ],
