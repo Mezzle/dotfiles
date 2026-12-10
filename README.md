@@ -162,6 +162,9 @@ survives it; `uniform apply` reruns them every time.
   from Chemist4U's private `chemist4u/skills` marketplace, which ships them with
   hooks and agents as Claude plugins. The marketplace is registered with
   `autoUpdate`, because Claude doesn't update third-party marketplaces by default.
+  `c4u-devkit` fails to load unless its dependencies (`sentry`, `atlassian` and
+  `modern-web-guidance` from the same marketplace) are enabled too, so those are
+  on as well, even though `modern-web-guidance` duplicates the skills.sh copy.
 - Not ported: claude.ai connectors and app-bundled plugins (ChatGPT's Codex
   plugins), which their apps manage.
 - Hook 05 uninstalls any skills.sh-tracked skill the manifest no longer lists.
