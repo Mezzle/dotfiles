@@ -68,7 +68,9 @@
 {{-   $miseUpdateCheck = .miseUpdateCheck -}}
 {{- end }}
 
-progress: true
+# chezmoi 2.75.0's HTTP progress meter leaves the terminal in raw mode, so
+# later script output staircases. Off until upstream fixes it.
+progress: false
 
 data:
   name: "{{ $name }}"
