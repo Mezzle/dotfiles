@@ -158,6 +158,10 @@ survives it; `uniform apply` reruns them every time.
 - PostHog's skills, commands and write-confirmation hook ship only in its Claude
   plugin, so Claude keeps that plugin. `deniedMcpServers` blocks the plugin's
   own copy of the server, so Claude uses the synced `posthog` like everyone else.
+- On work machines Claude also enables the `c4u-brain` and `c4u-devkit` plugins
+  from Chemist4U's private `chemist4u/skills` marketplace, which ships them with
+  hooks and agents as Claude plugins. The marketplace is registered with
+  `autoUpdate`, because Claude doesn't update third-party marketplaces by default.
 - Not ported: claude.ai connectors and app-bundled plugins (ChatGPT's Codex
   plugins), which their apps manage.
 - Hook 05 uninstalls any skills.sh-tracked skill the manifest no longer lists.
