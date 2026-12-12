@@ -56,18 +56,12 @@ exit code is 1. `mas` and `apt-get` ask for sudo, and so may some casks.
 ## 1Password
 
 1Password and its CLI are installed through the Brewfile. Enable desktop app
-integration for the CLI. To generate a private `~/.npmrc`, add your real secret
-references to the local chezmoi config's `data` mapping:
+integration for the CLI.
 
-```yaml
-npmGithubTokenRef: op://YOUR-VAULT/YOUR-GITHUB-ITEM/YOUR-TOKEN-FIELD
-npmjsTokenRef: op://YOUR-VAULT/YOUR-NPM-ITEM/YOUR-TOKEN-FIELD
-```
-
-Either reference is optional. With neither set, chezmoi leaves `.npmrc` alone.
-Tokens are retrieved with `onepasswordRead` during apply; the generated file is
-private but contains plaintext tokens, as npm expects. Source control contains
-only references. Avoid sharing rendered diffs for secret-bearing files.
+`~/.npmrc` holds no token. On personal development machines it reads
+`${NODE_AUTH_TOKEN}` for GitHub Packages, which `~/.zshenv` takes from the `gh`
+keychain login (`gh auth login --scopes read:packages`). Work machines keep
+their own `~/.npmrc`.
 
 A GitHub token lifts the anonymous API rate limit (60 requests an hour) that
 mise and chezmoi hit. Add its reference the same way:

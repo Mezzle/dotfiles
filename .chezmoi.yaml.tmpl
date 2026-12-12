@@ -83,12 +83,6 @@ data:
   tldrawOffline: {{ $tldrawOffline }}
   brewUpdateCheck: {{ $brewUpdateCheck }}
   miseUpdateCheck: {{ $miseUpdateCheck }}
-{{ with (index . "npmGithubTokenRef") }}
-  npmGithubTokenRef: {{ . | quote }}
-{{ end }}
-{{ with (index . "npmjsTokenRef") }}
-  npmjsTokenRef: {{ . | quote }}
-{{ end }}
 {{ with (index . "githubTokenRef") }}
   githubTokenRef: {{ . | quote }}
 {{ end }}

@@ -51,9 +51,12 @@ if [ -f "${HOME}/.certs/ca-bundle-netskope.pem" ]; then
     export SSL_CERT_FILE="${SSL_CERT_FILE:-${HOME}/.certs/ca-bundle-netskope.pem}"
     export REQUESTS_CA_BUNDLE="${REQUESTS_CA_BUNDLE:-${HOME}/.certs/ca-bundle-netskope.pem}"
 fi
+{{- end }}
 
-# Chemist4U repos read ${NODE_AUTH_TOKEN} in .npmrc for the GitHub npm registry,
-# so pnpm fails without it. `gh auth token` costs ~140ms of keychain access, too
+# Chemist4U repos and the personal ~/.npmrc read ${NODE_AUTH_TOKEN} for the
+# GitHub npm registry, so pnpm fails without it. Taking it from gh's keychain
+# login keeps the token out of every file on disk except this 0600 cache.
+# `gh auth token` costs ~140ms of keychain access, too
 # much for every shell, so cache it (0600) and refresh daily. After
 # `gh auth refresh`, delete the cache to pick up the new token at once.
 if [ -z "${NODE_AUTH_TOKEN:-}" ] && command -v gh >/dev/null 2>&1; then
@@ -70,5 +73,4 @@ if [ -z "${NODE_AUTH_TOKEN:-}" ] && command -v gh >/dev/null 2>&1; then
         export NODE_AUTH_TOKEN="$(<"$cache")"
     }
 fi
-{{- end}}
 {{- end }}
