@@ -63,6 +63,12 @@
 {{-   $brewUpdateCheck = .brewUpdateCheck -}}
 {{- end }}
 
+{{- /* Exactly one machine runs the home repo's scheduled tasks. */ -}}
+{{- $homeRunner := false -}}
+{{- if hasKey . "homeRunner" -}}
+{{-   $homeRunner = .homeRunner -}}
+{{- end }}
+
 {{- $miseUpdateCheck := $devMachine -}}
 {{- if hasKey . "miseUpdateCheck" -}}
 {{-   $miseUpdateCheck = .miseUpdateCheck -}}
@@ -83,6 +89,7 @@ data:
   tldrawOffline: {{ $tldrawOffline }}
   brewUpdateCheck: {{ $brewUpdateCheck }}
   miseUpdateCheck: {{ $miseUpdateCheck }}
+  homeRunner: {{ $homeRunner }}
 {{ with (index . "githubTokenRef") }}
   githubTokenRef: {{ . | quote }}
 {{ end }}
