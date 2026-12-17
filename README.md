@@ -53,6 +53,17 @@ macOS updates but doesn't install them, since they can restart the machine.
 A failed step doesn't stop the others. The summary names what failed, and the
 exit code is 1. `mas` and `apt-get` ask for sudo, and so may some casks.
 
+## Home repo
+
+On development machines, chezmoi writes `~/.config/home/config.json` for the
+[home repo](https://github.com/Mezzle/home). Its `runner` flag marks the one
+machine that runs the home's scheduled tasks. Set it in that machine's local
+chezmoi config's `data` mapping:
+
+```yaml
+homeRunner: true # default: false
+```
+
 ## 1Password
 
 1Password and its CLI are installed through the Brewfile. Enable desktop app
