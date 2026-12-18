@@ -27,8 +27,7 @@ Library/Application Support/Code/User/settings.json
 {{ if or (not .devMachine) (ne .chezmoi.os "darwin") -}}
 Library/Application Support/Code/User/settings.json
 {{ end -}}
-{{/* Work machines keep their own ~/.npmrc. */}}
-{{ if or (not .devMachine) .work -}}
+{{ if not .devMachine -}}
 .npmrc
 {{ end -}}
 {{ if not (index . "githubTokenRef") -}}
