@@ -69,10 +69,11 @@ homeRunner: true # default: false
 1Password and its CLI are installed through the Brewfile. Enable desktop app
 integration for the CLI.
 
-`~/.npmrc` holds no token. On personal development machines it reads
-`${NODE_AUTH_TOKEN}` for GitHub Packages, which `~/.zshenv` takes from the `gh`
-keychain login (`gh auth login --scopes read:packages`). Work machines keep
-their own `~/.npmrc`.
+`~/.npmrc` holds no token. On every development machine it points
+`@chemist4u` at GitHub Packages and reads `${NODE_AUTH_TOKEN}`, which
+`~/.zshenv` takes from the `gh` keychain login. That login needs the
+`read:packages` scope: `gh auth refresh -h github.com -s read:packages`, then
+delete `~/.cache/gh-node-auth-token`.
 
 A GitHub token lifts the anonymous API rate limit (60 requests an hour) that
 mise and chezmoi hit. Add its reference the same way:
