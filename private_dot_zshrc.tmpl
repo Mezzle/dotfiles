@@ -67,11 +67,11 @@ alias vim=nvim
 
 if [ -d ${HOME}/.zshrc.d ]; then
     for FILE in ${HOME}/.zshrc.d/*.zsh; do
-        # Terminal-only files that are not managed here: escapes, prompt, and
-        # a motd that waits for Enter.
+        # Terminal-only files that are not managed here: the prompt, and a
+        # motd that waits for Enter.
         if [[ -z $_zshrc_tty ]]; then
             case "${FILE:t}" in
-                00-iterm2.zsh|99-starship.zsh|99-motd.zsh) continue ;;
+                99-starship.zsh|99-motd.zsh) continue ;;
             esac
         fi
         # shellcheck disable=SC1090
