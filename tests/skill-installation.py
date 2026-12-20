@@ -99,7 +99,7 @@ def main():
             target = editable / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source / relative, target)
-        for relative in [*manifest['skills'], 'skills/in-progress/security-review']:
+        for relative in manifest['skills']:
             shutil.copytree(source / relative, editable / relative)
         bin_dir = base / 'bin'
         bin_dir.mkdir()

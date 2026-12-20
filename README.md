@@ -205,10 +205,9 @@ apply. It fast-forwards `MEZZLE_SKILLS_SOURCE` (default `~/dev/skills`) when tha
 checkout is clean and on its default branch, and leaves it alone otherwise. When
 the checkout's revision differs from the last one installed, it reinstalls
 Mezzle/skills from GitHub for the other harnesses. It then links promoted Mezzle
-skills and the security-review draft from the checkout into Codex and Claude, so
-merged skills, including new ones, arrive with `chezmoi apply` or
-`chezmoi update`. Hook 05 installs the global manifest for the five harnesses,
-then restores those editable links using the same template.
+skills from the checkout into Codex and Claude, so merged skills, including new
+ones, arrive with `chezmoi apply` or `chezmoi update`. Hook 05 installs the global
+manifest for the five harnesses, then restores those editable links using the same template.
 
 `brewup` refreshes third-party skills: it runs `npx skills update -g -y`, then
 `chezmoi update`, whose hook 04 restores the editable links.
