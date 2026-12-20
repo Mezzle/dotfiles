@@ -75,6 +75,13 @@ integration for the CLI.
 `read:packages` scope: `gh auth refresh -h github.com -s read:packages`, then
 delete `~/.cache/gh-node-auth-token`.
 
+The `jira` CLI reads its API token from the login keychain itself, so it works
+in every shell, agents included, with no environment variable. Store the token
+under service `jira-cli` and the `login` from `~/.config/.jira/.config.yml`:
+`security add-generic-password -s jira-cli -a LOGIN -w`, which prompts for it.
+Leave `project.key` empty in that file, so a search without `-p` fails instead
+of quietly searching one project.
+
 A GitHub token lifts the anonymous API rate limit (60 requests an hour) that
 mise and chezmoi hit. Add its reference the same way:
 

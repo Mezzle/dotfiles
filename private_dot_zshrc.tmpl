@@ -1,3 +1,13 @@
+# Agents start interactive zsh without a terminal: Claude Code snapshots one
+# into its Bash tool, and others run `zsh -i`. Keep prompts, zle widgets,
+# terminal escapes, aliases and the `cd` override out of those shells, so they
+# get the PATH and functions only.
+if [[ -t 0 && -t 1 ]]; then
+    _zshrc_tty=1
+else
+    _zshrc_tty=
+fi
+
 source "$HOME/.local/share/zinit/zinit.git/zinit.zsh"
 
 {{ if eq .chezmoi.os "darwin" -}}
@@ -12,14 +22,16 @@ export PATH="${BREW_PREFIX}/bin:${PATH}"
 autoload -Uz _zinit
 (( ${+_comps} )) && _comps[zinit]=_zinit
 
-zinit light zsh-users/zsh-syntax-highlighting
 zinit light zsh-users/zsh-completions
-zinit light zsh-users/zsh-autosuggestions
-zinit light Aloxaf/fzf-tab
+if [[ -n $_zshrc_tty ]]; then
+    zinit light zsh-users/zsh-syntax-highlighting
+    zinit light zsh-users/zsh-autosuggestions
+    zinit light Aloxaf/fzf-tab
 
-zinit snippet OMZL::key-bindings.zsh
-zinit snippet OMZL::git.zsh
-zinit snippet OMZP::git
+    zinit snippet OMZL::key-bindings.zsh
+    zinit snippet OMZL::git.zsh
+    zinit snippet OMZP::git
+fi
 {{ if .devMachine }}
 zinit snippet OMZP::aws
 {{- end }}
@@ -28,7 +40,7 @@ autoload -U compinit && compinit
 
 zinit cdreplay -q
 
-eval "$(starship init zsh)"
+[[ -n $_zshrc_tty ]] && eval "$(starship init zsh)"
 
 HISTSIZE=5000
 HISTFILE=~/.zsh_history
@@ -51,15 +63,29 @@ zstyle ':fzf-tab:complete:__zoxide_z:*' fzf-preview 'ls --color $realpath'
 
 alias vim=nvim
 
-eval "$(fzf --zsh)"
+[[ -n $_zshrc_tty ]] && eval "$(fzf --zsh)"
 
 if [ -d ${HOME}/.zshrc.d ]; then
     for FILE in ${HOME}/.zshrc.d/*.zsh; do
+        # Terminal-only files that are not managed here: escapes, prompt, and
+        # a motd that waits for Enter.
+        if [[ -z $_zshrc_tty ]]; then
+            case "${FILE:t}" in
+                00-iterm2.zsh|99-starship.zsh|99-motd.zsh) continue ;;
+            esac
+        fi
         # shellcheck disable=SC1090
         source "${FILE}"
     done
 fi
 
-# zoxide must be initialized last so its chpwd hook is registered after
-# any others, otherwise `zoxide doctor` complains.
-eval "$(zoxide init --cmd cd zsh)"
+if [[ -n $_zshrc_tty ]]; then
+    # zoxide must be initialized last so its chpwd hook is registered after
+    # any others, otherwise `zoxide doctor` complains.
+    eval "$(zoxide init --cmd cd zsh)"
+else
+    # Aliases are for typing. In a snapshot they break commands such as
+    # `g() { ... }` ("defining function based on alias").
+    unalias -a
+fi
+unset _zshrc_tty
