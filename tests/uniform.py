@@ -83,7 +83,8 @@ def main():
         for name, path in outputs.items():
             text = (home / path).read_text()
             for phrase in ['Use YAGNI principles.', 'use the `unslop` skill',
-                           'through the `secrets` skill', 'Daybreak Blue', 'npx ctx7@latest library']:
+                           'through the `secrets` skill', 'Daybreak Blue', 'npx ctx7@latest library',
+                           'one at a time under `nice`', 'no other running agent or thread']:
                 assert phrase in text, (name, phrase)
             assert ('outside the sandbox' in text) == (name == 'codex'), name
             assert 'old Codex instructions' not in text and 'RETIRED RULE' not in text
