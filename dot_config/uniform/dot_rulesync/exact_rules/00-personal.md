@@ -6,6 +6,8 @@ Use YAGNI principles.
 When writing external communication, use the `unslop` skill.
 Personal work uses 1Password (`op`); work (e.g. Chemist4U repos) uses Bitwarden (`bw`).
 Handle any credential, token, API key or password through the `secrets` skill.
+Other agents share this machine: run heavy jobs (builds, renders, full test suites, containers) one at a time under `nice`, and give throwaway containers unique names.
+Before pushing to or rebasing a branch this session did not create, confirm no other running agent or thread is working on it.
 
 ## Open-source security work
 
