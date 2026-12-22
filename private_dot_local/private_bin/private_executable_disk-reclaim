@@ -217,7 +217,7 @@ def compose_name(folder):
 
 
 def write_state(name, value):
-    STATE.mkdir(mode=0o700, exist_ok=True)
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     target = STATE / name
     if STATE.is_symlink() or target.is_symlink():
         raise RuntimeError(f'refusing symlinked {name}')
@@ -475,7 +475,6 @@ def snapshot():
 
 
 def record(before, after, job):
-    STATE.mkdir(mode=0o700, exist_ok=True)
     history = STATE / 'history.json'
     if STATE.is_symlink() or history.is_symlink():
         raise RuntimeError('refusing symlinked history')
@@ -487,10 +486,7 @@ def record(before, after, job):
                      before_gb=before, after_gb=after, level=level,
                      net_free_gb=round(free - before['free'], 3),
                      cleaned_paths=job.count, errors=job.errors))
-    with tempfile.NamedTemporaryFile(mode='w', dir=STATE, delete=False) as f:
-        json.dump(past[-90:], f, indent=2)
-        f.write('\n')
-    os.replace(f.name, history)
+    write_state('history.json', past[-90:])
     if ((level == 'critical' and previous != 'critical') or
             (level == 'low' and previous in (None, 'normal'))):
         message = f'{free:.1f} GB free after clean-up. Aim for 100 GB.'

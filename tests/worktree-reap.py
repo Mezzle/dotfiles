@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -19,19 +20,13 @@ loader = importlib.machinery.SourceFileLoader('reap', str(SCRIPT))
 r = importlib.util.module_from_spec(importlib.util.spec_from_loader('reap', loader))
 loader.exec_module(r)
 real_busy_paths = r.busy_paths
-OLD = time.time() - 30 * r.DAY
+FUTURE = time.time() + 30 * r.DAY  # ctime cannot be set, so move the clock instead
 
 
 def git(where, *args):
     return subprocess.run(['/usr/bin/git', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgSign=false',
                            '-c', 'user.name=t', '-c', 'user.email=t@t', '-C', str(where), *args],
                           capture_output=True, text=True, check=True).stdout.strip()
-
-
-def age(path):
-    for folder, dirs, files in os.walk(path):
-        for name in dirs + files:
-            os.utime(os.path.join(folder, name), (OLD, OLD), follow_symlinks=False)
 
 
 class ReapTests(unittest.TestCase):
@@ -41,6 +36,7 @@ class ReapTests(unittest.TestCase):
         self.base = Path(stack.enter_context(tempfile.TemporaryDirectory())).resolve()
         stack.enter_context(patch.object(r, 'ROOTS', [self.base]))
         stack.enter_context(patch.object(r, 'busy_paths', return_value=[]))
+        stack.enter_context(patch.object(r, 'time', SimpleNamespace(time=lambda: FUTURE)))
         stack.enter_context(patch.dict(os.environ, {'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_AUTHOR_NAME': 't',
                                                     'GIT_AUTHOR_EMAIL': 't@t', 'GIT_COMMITTER_NAME': 't',
                                                     'GIT_COMMITTER_EMAIL': 't@t'}))
@@ -71,7 +67,6 @@ class ReapTests(unittest.TestCase):
 
     def test_clean_idle_worktree_is_removed_and_branch_kept(self):
         wt = self.worktree('clean', '-b', 'feat/clean')
-        age(wt)
         self.assertEqual(self.preview(), {'clean': 'remove'})
         self.assertEqual(self.reap(wt)[0], 0)
         self.assertFalse(wt.exists())
@@ -84,7 +79,6 @@ class ReapTests(unittest.TestCase):
         (wt / 'x.tsbuildinfo').write_text('junk')
         (wt / 'node_modules').mkdir()
         (wt / 'node_modules/dep.js').write_text('junk')
-        age(wt)
         self.assertEqual(self.preview(), {'dirty': 'commit+remove'})
         self.reap(wt)
         self.assertFalse(wt.exists())
@@ -97,30 +91,27 @@ class ReapTests(unittest.TestCase):
         (wt / '.build').mkdir()
         (wt / '.build/out').write_text('x')
         (wt / 'x.tsbuildinfo').write_text('x')
-        age(wt)
         self.assertEqual(self.preview(), {'junk': 'remove'})
         self.reap(wt)
         self.assertEqual(git(self.repo, 'rev-parse', 'feat/junk'), git(self.repo, 'rev-parse', 'main'))
 
-    def test_edits_to_tracked_files_are_never_discarded(self):
-        blob = git(self.repo, 'hash-object', '-w', 'a.txt')
-        for name in ('Dir/b.txt', 'dir/b.txt', 'dist/tracked.js'):
-            git(self.repo, 'update-index', '--add', '--cacheinfo', f'100644,{blob},{name}')
-        git(self.repo, 'commit', '-q', '-m', 'case twins and tracked output')
-        wt = self.worktree('edited', '-b', 'feat/edited')
-        (wt / 'dir').mkdir(exist_ok=True)
-        (wt / 'dir/b.txt').write_text('edited')
-        (wt / 'dist/tracked.js').write_text('edited')
-        age(wt)
+    def test_changes_to_tracked_build_output_are_never_discarded(self):
+        (self.repo / 'dist').mkdir()
+        for name in ('edited.js', 'deleted.js'):
+            (self.repo / 'dist' / name).write_text('old')
+        git(self.repo, 'add', '-A')
+        git(self.repo, 'commit', '-q', '-m', 'tracked output')
+        wt = self.worktree('output', '-b', 'feat/output')
+        (wt / 'dist/edited.js').write_text('new')
+        (wt / 'dist/deleted.js').unlink()
         self.reap(wt)
         self.assertFalse(wt.exists())
-        self.assertIn('edited', git(self.repo, 'grep', 'edited', 'feat/edited', '--', 'dir', 'Dir'))
-        self.assertEqual(git(self.repo, 'show', 'feat/edited:dist/tracked.js'), 'edited')
+        self.assertEqual(git(self.repo, 'show', '--name-status', '--format=', 'feat/output').split(),
+                         ['D', 'dist/deleted.js', 'M', 'dist/edited.js'])
 
     def test_unignored_secret_is_kept_and_never_committed(self):
         wt = self.worktree('leaky', '-b', 'feat/leaky')
         (wt / 'server.pem').write_text('key')
-        age(wt)
         self.assertEqual(self.preview(), {'leaky': 'keep'})
         self.reap(wt)
         self.assertTrue((wt / 'server.pem').exists())
@@ -131,8 +122,54 @@ class ReapTests(unittest.TestCase):
         wt = self.worktree('nested', '-b', 'feat/nested')
         (wt / 'private').mkdir()
         (wt / 'private/.env').write_text('TOKEN=x')
-        age(wt)
         self.assertEqual(self.preview(), {'nested': 'keep'})
+
+    def test_nested_repository_is_kept(self):
+        wt = self.worktree('outer', '-b', 'feat/outer')
+        git(wt, 'init', '-q', 'inner')
+        (wt / 'inner/work.txt').write_text('unsaved')
+        self.assertEqual(self.preview(), {'outer': 'keep'})
+        self.reap(wt)
+        self.assertTrue((wt / 'inner/work.txt').exists())
+
+    def test_unfinished_merge_is_kept(self):
+        wt = self.worktree('merging', '-b', 'feat/merging')
+        for where, text in ((wt, 'ours'), (self.repo, 'theirs')):
+            (where / 'a.txt').write_text(text)
+            git(where, 'commit', '-qam', text)
+        before = git(wt, 'rev-parse', 'HEAD')
+        with self.assertRaises(subprocess.CalledProcessError):
+            git(wt, 'merge', 'main')
+        self.assertEqual(self.preview(), {'merging': 'keep'})
+        # A stash conflict leaves unmerged files but no MERGE_HEAD.
+        Path(git(wt, 'rev-parse', '--absolute-git-dir'), 'MERGE_HEAD').unlink()
+        self.assertEqual(self.preview(), {'merging': 'keep'})
+        self.reap(wt)
+        self.assertEqual(git(self.repo, 'rev-parse', 'feat/merging'), before)
+
+    def test_moved_file_counts_as_recent(self):
+        wt = self.worktree('moved', '-b', 'feat/moved')
+        os.utime(wt, (FUTURE, FUTURE))
+        self.assertEqual(self.preview(), {})
+
+    def test_uppercase_secret_is_kept(self):
+        wt = self.worktree('upper', '-b', 'feat/upper')
+        (wt / 'cert.PEM').write_text('key')
+        self.assertEqual(self.preview(), {'upper': 'keep'})
+
+    def test_git_config_cannot_run_fsmonitor_or_demand_a_signature(self):
+        hook = self.base / 'monitor'
+        hook.write_text(f'#!/bin/sh\ntouch {self.base}/ran\n')
+        hook.chmod(0o700)
+        git(self.repo, 'config', 'core.fsmonitor', str(hook))
+        git(self.repo, 'config', 'commit.gpgSign', 'true')
+        git(self.repo, 'config', 'gpg.program', '/usr/bin/false')
+        wt = self.worktree('config', '-b', 'feat/config')
+        (wt / 'a.txt').write_text('changed')
+        (self.base / 'ran').unlink(missing_ok=True)
+        self.assertEqual(self.reap(wt)[0], 0)
+        self.assertFalse(wt.exists())
+        self.assertFalse((self.base / 'ran').exists())
 
     def test_failed_open_file_inventory_stops_the_run(self):
         with patch.object(r.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1, '', 'denied')):
@@ -145,14 +182,12 @@ class ReapTests(unittest.TestCase):
         git(wt, 'add', 'b.txt')
         git(wt, 'commit', '-q', '-m', 'only here')
         head = git(wt, 'rev-parse', 'HEAD')
-        age(wt)
         self.assertEqual(self.preview(), {'loose': 'branch+remove'})
         self.reap(wt)
-        self.assertEqual(git(self.repo, 'rev-parse', 'wip/cleanup-loose'), head)
+        self.assertEqual(git(self.repo, 'rev-parse', f'wip/cleanup-loose-{head[:7]}'), head)
 
     def test_detached_referenced_head_needs_no_branch(self):
         wt = self.worktree('plain', '--detach')
-        age(wt)
         self.assertEqual(self.preview(), {'plain': 'remove'})
         self.reap(wt)
         self.assertNotIn('wip/cleanup-plain', git(self.repo, 'branch', '--list'))
@@ -163,8 +198,7 @@ class ReapTests(unittest.TestCase):
         busy = self.worktree('busy', '-b', 'feat/busy')
         primary = self.worktree('main-copy', '-b', 'master')
         fresh = self.worktree('fresh', '-b', 'feat/fresh')
-        for wt in (secret, busy, primary):
-            age(wt)
+        os.utime(fresh / 'a.txt', (FUTURE, FUTURE))
         with patch.object(r, 'busy_paths', return_value=[str(busy / 'a.txt')]):
             self.assertEqual(self.preview(), {'secret': 'keep', 'busy': 'keep', 'main-copy': 'keep'})
             code, out = self.reap(secret, busy, primary, fresh)
@@ -175,7 +209,6 @@ class ReapTests(unittest.TestCase):
     def test_orphan_whose_repository_is_gone_is_kept(self):
         wt = self.worktree('orphan', '-b', 'feat/orphan')
         (wt / '.git').write_text('gitdir: /nonexistent/.git/worktrees/orphan\n')
-        age(wt)
         self.assertEqual(self.preview(), {'orphan': 'keep'})
         self.reap(wt)
         self.assertTrue(wt.exists())

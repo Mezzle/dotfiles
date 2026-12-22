@@ -61,7 +61,7 @@ class ReclaimTests(unittest.TestCase):
         self.t3 = self.home / '.t3'
         self.tools = self.base / 'bin'
         self.calls = self.base / 'calls'
-        self.state = self.home / 'state'
+        self.state = self.home / '.local/state/disk-reclaim'
         self.home.mkdir()
         self.dev.mkdir()
         self.tools.mkdir()
