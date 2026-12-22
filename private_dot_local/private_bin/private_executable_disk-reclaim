@@ -1,0 +1,539 @@
+#!/usr/bin/python3 -I
+"""Preview clean-up by default. The 12:30 LaunchAgent passes --apply.
+
+IDLE_DAYS (14) governs idle checkouts and unreferenced project stores.
+CACHE_DAYS (14) covers npx and Turbo. ANDROID_DAYS (30) covers native output.
+DOCKER_UNTIL (168h) is passed to the Docker image and builder prune commands.
+Unattached Docker volumes go when an earlier run saw that same volume beside its
+checkout and the checkout has gone, or when anonymous and older than IDLE_DAYS.
+Sundays also delete simulators whose runtime is no longer installed.
+"""
+import argparse
+import datetime as dt
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+
+HOME = Path.home()
+DEV = Path('/Volumes/Development')
+T3 = HOME / '.t3'
+ROOTS = [DEV, T3 / 'worktrees', T3 / 'scratch', T3 / 'projects']
+SHARED = [DEV / '.pnpm-store', HOME / 'Library/pnpm/store']
+STATE = HOME / '.local/state/disk-reclaim'
+DATA = Path('/System/Volumes/Data')
+TOOLS = f'{HOME}/.local/share/mise/shims:{HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
+NATIVE = ('cxx', 'merged_native_libs', 'stripped_native_libs')
+PRUNE = {'.git', '.bare', '.Trashes', '.Spotlight-V100', '.DocumentRevisions-V100',
+         '.TemporaryItems', '.fseventsd', '.Trash', '.MobileBackups', '.vol',
+         'Pods', 'vendor', '.venv', '.gradle', '.yarn', '.pnpm', '.cache'}
+TURBO = re.compile(r'([a-f0-9]{16})(-manifest\.json|-meta\.json|\.tar\.zst)')
+BLOB = re.compile(r'[a-f0-9]{126}(?:-exec|-index\.json)?')
+ANONYMOUS = re.compile(r'[a-f0-9]{64}')
+DAY = 86400
+
+
+def log(message):
+    print(time.strftime('%F %T'), message, flush=True)
+
+
+def days(key, default):
+    n = int(os.environ.get(key, default))
+    if n < 1:
+        raise ValueError(f'{key} must be at least 1 day')
+    return n
+
+
+def free_gb():
+    fs = os.statvfs(DATA)
+    return fs.f_bavail * fs.f_frsize / 1e9
+
+
+def active_paths():
+    """Include ancestors of open files, mapped executables and working directories."""
+    out = subprocess.run(['/usr/sbin/lsof', '-nP', '-F0fn'], capture_output=True,
+                         check=True, timeout=60)
+    entries = out.stdout.split(b'\0')
+    if out.stderr or not any(x.lstrip(b'\n') == b'fcwd' for x in entries):
+        raise RuntimeError('incomplete open-file inventory')
+    busy = set()
+    for x in entries:
+        if x.startswith(b'n/'):
+            p = os.fsdecode(x[1:])
+            while p and p not in busy:
+                busy.add(p)
+                p = os.path.dirname(p)
+    if os.getcwd() not in busy:
+        raise RuntimeError('open-file inventory missed the running job')
+    return busy
+
+
+def git(directory, *args):
+    return subprocess.run(['/usr/bin/git', '--no-optional-locks', '-c', 'core.fsmonitor=false',
+                           '-c', 'core.hooksPath=/dev/null', '-C', str(directory), *args],
+                          capture_output=True, text=True, timeout=30)
+
+
+def older(st, cutoff):
+    return max(st.st_mtime, st.st_ctime) < cutoff
+
+
+def unchanged(path, previous):
+    # Scanning a directory can change its access time.
+    now = path.lstat()
+    return (os.path.samestat(now, previous) and now.st_mtime_ns == previous.st_mtime_ns
+            and now.st_ctime_ns == previous.st_ctime_ns)
+
+
+def checkout(path, kind, cutoff):
+    """Return the checkout to protect, or None if we cannot prove this is disposable."""
+    parent = path.parent.parent if kind == 'turbo' else path.parent
+    if kind == 'turbo' and any(os.path.lexists(d / '.git') for d in (path, path.parent)):
+        return None
+    rel = str(path.relative_to(parent)) + '/'
+    r = git(parent, 'rev-parse', '--show-toplevel', '--path-format=absolute', '--git-path', 'index')
+    if r.returncode:
+        # Shared Turbo caches beside worktrees have no worktree index of their own.
+        if kind == 'turbo' and (parent / '.git').is_file() and not (parent / '.bare').is_symlink():
+            bare = git(parent, 'rev-parse', '--is-bare-repository', '--absolute-git-dir')
+            if not bare.returncode and bare.stdout.splitlines() == ['true', str(parent / '.bare')]:
+                return parent
+        return None
+    if len(r.stdout.splitlines()) != 2:
+        return None
+    root, index = map(Path, r.stdout.splitlines())
+    if (not path.is_relative_to(root) or not any(root.is_relative_to(p) for p in ROOTS)
+            or index.is_symlink() or not index.is_file() or Path(str(index) + '.lock').exists()):
+        return None
+    # Git can refresh an index without touching the native build or shared cache.
+    if kind not in ('android', 'turbo') and not older(index.stat(), cutoff):
+        return None
+    if git(parent, 'check-ignore', '-q', '--', rel).returncode:
+        return None
+    tracked = git(parent, '--literal-pathspecs', 'ls-files', '--cached', '-z', '--', rel)
+    if tracked.returncode or tracked.stdout:
+        return None
+    return root
+
+
+def store_entry(rel, directory):
+    """Only hashed pnpm content, never project registrations, links or local packages."""
+    parts = rel.parts
+    if parts[0] not in ('v3', 'v11'):
+        return False
+    if directory:
+        if len(parts) == 1:
+            return True
+        if parts[1] != 'files':
+            return False
+        return len(parts) == 2 or (len(parts) == 3 and re.fullmatch('[a-f0-9]{2}', parts[2]))
+    return (parts == ('v11', 'index.db') or
+            (len(parts) == 4 and parts[1] == 'files' and BLOB.fullmatch(parts[-1])))
+
+
+def cold_tree(path, kind, cutoff):
+    """Inspect metadata only. A new file, embedded checkout or mount vetoes the whole target."""
+    first = path.lstat()
+    if not older(first, cutoff) or first.st_uid != os.getuid():
+        return False
+    if not stat.S_ISDIR(first.st_mode):
+        return kind == 'toolbox' and stat.S_ISREG(first.st_mode)
+    todo = [path]
+    while todo:
+        with os.scandir(todo.pop()) as entries:
+            for item in entries:
+                s = item.stat(follow_symlinks=False)
+                if (s.st_dev != first.st_dev or s.st_uid != first.st_uid or not older(s, cutoff)
+                        or item.name in ('.git', '.bare', '.env') or item.name.startswith('.env.')
+                        or item.name.lower().endswith(('.apk', '.apks', '.aab', '.keystore', '.jks', '.p12'))):
+                    return False
+                directory = stat.S_ISDIR(s.st_mode)
+                if stat.S_ISLNK(s.st_mode):
+                    if kind in ('android', 'store'):
+                        return False
+                    continue  # rmtree unlinks the link, never the referent
+                if not directory and not stat.S_ISREG(s.st_mode):
+                    return False
+                if kind == 'store' and not store_entry(Path(item.path).relative_to(path), directory):
+                    return False
+                if directory:
+                    todo.append(Path(item.path))
+    return True
+
+
+def turbo_groups(cache, cutoff):
+    """Keep incomplete entries, unknown files and every part of a recently changed entry."""
+    groups = {}
+    for p in cache.iterdir():
+        m = TURBO.fullmatch(p.name)
+        if m:
+            s = p.lstat()
+            if stat.S_ISREG(s.st_mode) and s.st_uid == os.getuid() and older(s, cutoff):
+                groups.setdefault(m[1], []).append((p, s))
+    return [g for g in groups.values() if len(g) == 3]
+
+
+def protected_store_paths(installs):
+    """Find storeDir references without loading package settings or running project code."""
+    stores = set()
+    for nm in installs:
+        meta = nm / '.modules.yaml'
+        if meta.is_symlink():
+            return None
+        if not meta.exists():
+            continue
+        if not meta.is_file():
+            return None
+        # Some pnpm versions write JSON to .modules.yaml. Read only the store path.
+        with meta.open(errors='replace') as f:
+            first = f.read(1)
+            f.seek(0)
+            if first == '{':
+                try:
+                    value = json.load(f).get('storeDir')
+                except (ValueError, AttributeError):
+                    return None
+            else:
+                line = next((s for s in f if s.startswith('storeDir:')), '')
+                value = line.partition(':')[2].strip().strip("'\"")
+            if not isinstance(value, str) or not value.startswith('/') or '\ufffd' in value:
+                return None
+            store = Path(value).resolve()
+            stores.update(store.parents)
+            stores.add(store)
+    return stores
+
+
+def compose_name(folder):
+    # Compose derives a project name from its folder this way unless the file sets one.
+    return re.sub(r'[^a-z0-9_-]', '', folder.lower())
+
+
+def write_state(name, value):
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    target = STATE / name
+    if STATE.is_symlink() or target.is_symlink():
+        raise RuntimeError(f'refusing symlinked {name}')
+    with tempfile.NamedTemporaryFile(mode='w', dir=STATE, delete=False) as f:
+        json.dump(value, f, indent=2)
+        f.write('\n')
+    os.replace(f.name, target)
+
+
+def local_docker():
+    # Pin the local endpoint so a context change cannot prune another machine.
+    if not shutil.which('docker'):
+        return None
+    result = subprocess.run(['docker', 'context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'],
+                            capture_output=True, text=True, timeout=20)
+    endpoint = result.stdout.strip()
+    if result.returncode or not endpoint.startswith('unix:///'):
+        return None
+    command = ['docker', '--host', endpoint]
+    if not subprocess.run(command + ['info'], capture_output=True, timeout=45).returncode:
+        return command
+    return None
+
+
+class Reclaim:
+    def __init__(self, apply):
+        self.apply = apply
+        self.now = time.time()
+        self.idle = days('IDLE_DAYS', 14)
+        self.cache = days('CACHE_DAYS', 14)
+        self.android = days('ANDROID_DAYS', 30)
+        self.busy = set()
+        self.installs = set()
+        self.targets = []
+        self.stores = set()
+        self.checkouts = set()
+        self.dev_seen = False
+        self.errors = self.count = 0
+        self.inventory_ok = True
+        self.weekly = dt.date.today().weekday() == 6
+
+    def failure(self, what, exc):
+        self.errors += 1
+        log(f'ERROR {what}: {exc}')
+
+    def inventory_error(self, exc):
+        self.inventory_ok = False
+        self.failure('incomplete scan, local stores protected', exc)
+
+    def discover(self):
+        for base in ROOTS:
+            if not base.is_dir() or base.is_symlink():
+                continue  # the legacy T3 link is already covered by Development
+            device = base.stat().st_dev
+            for folder, dirs, files in os.walk(base, onerror=self.inventory_error):
+                here = Path(folder)
+                if '.git' in files or '.git' in dirs:
+                    self.checkouts.add(compose_name(here.name))
+                    self.dev_seen |= base == DEV
+                if self.weekly and '.git' in files and any(here.is_relative_to(r)
+                        for r in (DEV / 't3-worktrees', DEV / 't3/worktrees', T3 / 'worktrees')):
+                    r = git(here, 'rev-parse', '--path-format=absolute', '--git-path', 'index')
+                    index = Path(r.stdout.strip())
+                    if (not r.returncode and index.is_file() and str(here) not in self.busy
+                            and older(index.stat(), self.now - 30 * DAY)):
+                        log(f'review worktree (no deletion): {here}')
+                keep = []
+                for name in dirs:
+                    p = here / name
+                    if name in PRUNE or p in SHARED:
+                        continue
+                    if name == 'node_modules':
+                        self.installs.add(p)
+                    try:
+                        s = p.lstat()
+                        if stat.S_ISLNK(s.st_mode) or s.st_dev != device:
+                            if name == '.pnpm-store':
+                                self.stores.add(p.resolve())
+                            continue
+                    except OSError as exc:
+                        self.inventory_error(exc)
+                        continue
+                    if name in ('node_modules', '.next'):
+                        self.targets.append((p, name, self.idle))
+                    elif name == 'target' and 'Cargo.toml' in files:
+                        self.targets.append((p, 'rust', self.idle))
+                    elif name == '.pnpm-store':
+                        self.targets.append((p, 'store', self.idle))
+                    elif name == '.turbo':
+                        self.targets.append((p / 'cache', 'turbo', self.cache))
+                    elif name == 'build' and here.parts[-2:] == ('android', 'app'):
+                        if 'build.gradle' in files or 'build.gradle.kts' in files:
+                            for sub in NATIVE:
+                                self.targets.append((p / 'intermediates' / sub, 'android', self.android))
+                    else:
+                        keep.append(name)
+                dirs[:] = keep
+        for directory, kind, age in [(HOME / '.npm/_npx', 'npx', self.cache),
+                (HOME / 'Library/Caches/JetBrains/Toolbox/backup', 'toolbox', 4),
+                (HOME / 'Library/Caches/JetBrains/Toolbox/download', 'toolbox', 4)]:
+            if directory.is_dir() and not directory.is_symlink():
+                self.targets.extend((p, kind, age) for p in directory.iterdir())
+        try:
+            references = protected_store_paths(self.installs)
+            if references is None:
+                self.inventory_ok = False
+                log('skip local stores: unknown installation metadata')
+            else:
+                self.stores.update(references)
+        except OSError as exc:
+            self.inventory_error(exc)
+
+    def safe_store(self, path, root):
+        return (self.inventory_ok and path not in SHARED and path not in self.stores
+                and not os.path.lexists(path.parent / 'node_modules')
+                and not any(nm.is_relative_to(root) for nm in self.installs))
+
+    def clean(self, path, kind, age):
+        if not path.exists() or path.resolve() != path or str(path) in self.busy:
+            return
+        cutoff = self.now - age * DAY
+        original = path.lstat()
+        if original.st_dev != path.parent.stat().st_dev:
+            return
+        standalone = kind in ('npx', 'toolbox')
+        root = path if standalone else checkout(path, kind, cutoff)
+        if not root or str(root) in self.busy or root.stat().st_dev != original.st_dev:
+            return
+        if kind == 'store' and not self.safe_store(path, root):
+            return
+        if kind == 'turbo':
+            if not stat.S_ISDIR(original.st_mode):
+                return
+            groups = turbo_groups(path, cutoff)
+            if not groups:
+                return
+        elif not cold_tree(path, kind, cutoff):
+            return
+        if self.apply:
+            # Never use an old inventory as the final authority to delete.
+            if str(root) in active_paths() or path.resolve() != path or not unchanged(path, original):
+                log(f'skip changed or busy: {path}')
+                return
+            if not standalone and checkout(path, kind, cutoff) != root:
+                return
+            if kind == 'turbo':
+                removed = 0
+                for group in groups:
+                    if all(unchanged(p, s) for p, s in group):
+                        for p, _ in group:
+                            p.unlink()
+                        removed += 1
+                if not removed:
+                    return
+            else:
+                if not cold_tree(path, kind, cutoff):
+                    return
+                if kind == 'store':
+                    refs = protected_store_paths(self.installs)
+                    if refs is None or path in refs or not self.safe_store(path, root):
+                        return
+                if not unchanged(path, original):
+                    return
+                if stat.S_ISDIR(original.st_mode):
+                    shutil.rmtree(path)
+                else:
+                    path.unlink()
+        self.count += 1
+        detail = f'{removed if self.apply else len(groups)} Turbo entries' if kind == 'turbo' else kind
+        log(f'{"removed" if self.apply else "would remove"} {detail} ({age}d): {path}')
+
+    def tool(self, args, preview=False):
+        if not self.apply and not preview:
+            log('would run ' + ' '.join(map(str, args)))
+            return
+        log('running ' + ' '.join(map(str, args)))
+        try:
+            subprocess.run(args, cwd=HOME, timeout=900, check=True)
+        except (OSError, subprocess.SubprocessError) as exc:
+            self.failure(args[0], exc)
+
+    def volumes(self, docker):
+        """Remove only volumes whose checkout this job has seen disappear."""
+        # An unmounted Development volume must not look like every checkout was removed.
+        if not self.inventory_ok or not self.dev_seen:
+            log('skip Docker volumes: incomplete checkout scan')
+            return
+        state = STATE / 'volumes.json'
+        try:
+            known = dict(json.loads(state.read_text())) if state.is_file() and not state.is_symlink() else {}
+        except (ValueError, TypeError) as exc:
+            raise RuntimeError(f'unreadable {state}') from exc
+
+        def ask(*args):
+            return subprocess.run(docker + ['volume', *args], capture_output=True, text=True,
+                                  timeout=60, check=True).stdout
+        names = ask('ls', '-q').split()
+        unattached = set(ask('ls', '-q', '--filter', 'dangling=true').split())
+        details = ask('inspect', '--format', '{{.Name}}\t{{index .Labels "com.docker.compose.project"}}'
+                      '\t{{.CreatedAt}}', *names) if names else ''
+        owned = {}
+        for line in details.splitlines():
+            name, project, created = (line.split('\t') + ['', ''])[:3]
+            if project:
+                live = project in self.checkouts
+                # A label can be reused, so trust only a volume seen beside its checkout.
+                if live or known.get(name) == created:
+                    owned[name] = created
+                orphan = name in owned and not live
+            else:
+                try:
+                    made = dt.datetime.fromisoformat(created.replace('Z', '+00:00')).timestamp()
+                except ValueError:
+                    continue
+                orphan = ANONYMOUS.fullmatch(name) and made < self.now - self.idle * DAY
+            if orphan and name in unattached:
+                self.tool(docker + ['volume', 'rm', name])
+                self.count += 1
+        if self.apply:
+            write_state('volumes.json', owned)
+
+    def run(self):
+        self.busy = active_paths()
+        self.discover()
+        log(f'checked {len(self.installs)} dependency folders and '
+            f'{sum(k == "store" for _, k, _ in self.targets)} local stores')
+        for path, kind, age in self.targets:
+            try:
+                self.clean(path, kind, age)
+            except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
+                self.failure(path, exc)
+
+        try:
+            docker = local_docker()
+            if docker:
+                until = 'until=' + os.environ.get('DOCKER_UNTIL', '168h')
+                self.tool(docker + ['system', 'df'], preview=True)
+                self.tool(docker + ['image', 'prune', '-a', '-f', '--filter', until])
+                self.tool(docker + ['builder', 'prune', '-f', '--filter', until])
+                self.volumes(docker)
+            else:
+                log('no running local Docker endpoint, skipped')
+        except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+            self.failure('Docker check', exc)
+        if self.weekly and shutil.which('xcrun'):
+            self.tool(['xcrun', 'simctl', 'delete', 'unavailable'])
+        self.tool(['mise', 'prune', '--yes' if self.apply else '--dry-run'], preview=True)
+        for store in SHARED:
+            if (store / 'v11').is_dir() and store.resolve() == store and str(store) not in active_paths():
+                self.tool(['pnpm', 'store', 'prune', '--store-dir', str(store)])
+
+
+def snapshot():
+    # macOS df accounts for each volume's used blocks and the shared APFS free pool.
+    result = subprocess.run(['/bin/df', '-k', str(DATA), str(DEV)], text=True,
+                            capture_output=True, timeout=20)
+    volumes = {r[-1]: round(int(r[2]) * 1024 / 1e9, 3)
+               for r in (line.split() for line in result.stdout.splitlines()[1:])
+               if len(r) >= 4 and r[2].isdigit()}
+    return dict(free=round(free_gb(), 3), data=volumes.get(str(DATA)), dev=volumes.get(str(DEV)))
+
+
+def record(before, after, job):
+    history = STATE / 'history.json'
+    if STATE.is_symlink() or history.is_symlink():
+        raise RuntimeError('refusing symlinked history')
+    past = json.loads(history.read_text()) if history.is_file() else []
+    free = after['free']
+    level = 'critical' if free < 50 else 'low' if free < 75 else 'normal'
+    previous = past[-1].get('level') if past else None
+    past.append(dict(at=dt.datetime.now().astimezone().isoformat(timespec='seconds'),
+                     before_gb=before, after_gb=after, level=level,
+                     net_free_gb=round(free - before['free'], 3),
+                     cleaned_paths=job.count, errors=job.errors))
+    write_state('history.json', past[-90:])
+    if ((level == 'critical' and previous != 'critical') or
+            (level == 'low' and previous in (None, 'normal'))):
+        message = f'{free:.1f} GB free after clean-up. Aim for 100 GB.'
+        subprocess.run(['/usr/bin/osascript', '-e',
+                        f'display notification "{message}" with title "Mac storage {level}"'],
+                       check=True, timeout=15)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--apply', action='store_true', help='remove eligible files and record the result')
+    mode.add_argument('--dry-run', action='store_true', help='preview only (default)')
+    args = parser.parse_args()
+    os.umask(0o077)
+    os.environ.update(PATH=TOOLS, GIT_OPTIONAL_LOCKS='0', GIT_NO_LAZY_FETCH='1',
+                      GIT_TERMINAL_PROMPT='0')
+    for key in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR'):
+        os.environ.pop(key, None)
+    with open(__file__, 'rb') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            log('another clean-up is running, skipped')
+            return 1
+        job = Reclaim(args.apply)
+        before = snapshot()
+        log(f'=== disk-reclaim {"APPLY" if job.apply else "DRY-RUN"} | GB {before}')
+        try:
+            if not shutil.rmtree.avoids_symlink_attacks:
+                raise RuntimeError('safe directory removal unavailable')
+            job.run()
+        except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+            job.failure('job stopped', exc)
+        after = snapshot()
+        log(f'=== done | GB {after} | net free {after["free"] - before["free"]:+.3f} GB'
+            f' | {"cleaned" if job.apply else "proposed"} {job.count} | errors {job.errors}')
+        if job.apply:
+            record(before, after, job)
+        return int(bool(job.errors))
+
+
+if __name__ == '__main__':
+    sys.exit(main())

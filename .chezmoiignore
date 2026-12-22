@@ -41,4 +41,12 @@ Library
 Library/**
 {{- end }}
 
+{{ if not (and .work .devMachine (eq .chezmoi.os "darwin")) -}}
+.local/bin/disk-reclaim
+.local/bin/worktree-reap
+Library/LaunchAgents/uk.co.innox.disk-reclaim.plist
+.orbstack
+.orbstack/**
+{{- end }}
+
 tests/

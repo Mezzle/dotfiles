@@ -1,0 +1,10 @@
+{{- if and .work .devMachine (eq .chezmoi.os "darwin") -}}
+#!/bin/bash
+set -euo pipefail
+
+# launchd keeps the old definition until the job is reloaded. Reruns when it changes:
+# {{ include "private_Library/LaunchAgents/uk.co.innox.disk-reclaim.plist.tmpl" | sha256sum }}
+domain="gui/$(id -u)"
+launchctl bootout "$domain/uk.co.innox.disk-reclaim" 2>/dev/null || true
+launchctl bootstrap "$domain" "$HOME/Library/LaunchAgents/uk.co.innox.disk-reclaim.plist"
+{{- end }}

@@ -1,0 +1,206 @@
+#!/usr/bin/python3 -I
+"""Find idle linked Git worktrees and, with --apply, save their work and remove them.
+
+Preview (default) prints one line per idle worktree:
+  <action>\t<path>\t<detail>
+Actions: keep (with the reason), or remove with any of commit+ and branch+ first.
+
+--apply PATH... acts only on the paths given, after re-checking each one:
+real uncommitted changes are committed locally (never pushed), a detached HEAD
+that no branch contains gets a wip/cleanup-<name>-<sha> branch, then
+`git worktree remove --force` runs. Untracked build output and deleted fixtures
+under node_modules are not committed; edits to tracked files always are.
+Anything holding secrets, a nested repository or an unfinished merge is kept.
+
+IDLE_DAYS (7): no file changed and no process open inside for this long.
+"""
+import argparse
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+HOME = Path.home()
+ROOTS = [Path('/Volumes/Development'), HOME / '.t3']
+SKIP = {'node_modules', '.git', '.bare', '.turbo', '.next', 'build', 'dist', '.build',
+        '__pycache__', '.venv', 'vendor', 'Pods', '.gradle', '.cache', 'target'}
+PROTECTED_BRANCHES = {'main', 'master', 'develop'}
+ARTEFACT = re.compile(r'(^|/)(\.build|__pycache__|\.turbo|\.next|dist)/|\.tsbuildinfo$|'
+                      r'(^|/)\.watchman-cookie|(^|/)node_modules/|(^|/)\.DS_Store$')
+SECRET = re.compile(r'(^|/)\.env($|\.)|\.(pem|key|p12|jks|keystore)$|(^|/)credentials', re.IGNORECASE)
+UNFINISHED = ('MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'REBASE_HEAD', 'BISECT_LOG',
+              'rebase-merge', 'rebase-apply')
+MESSAGE = ('wip: save uncommitted work before worktree clean-up\n\n'
+           'Co-Authored-By: Claude Code <noreply@anthropic.com>')
+DAY = 86400
+
+
+def git(where, *args, check=False):
+    return subprocess.run(['/usr/bin/git', '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false',
+                           '-c', 'commit.gpgSign=false', '-C', str(where), *args],
+                          capture_output=True, text=True, timeout=120, check=check)
+
+
+def busy_paths():
+    out = subprocess.run(['/usr/sbin/lsof', '-nP', '-F', 'n'], capture_output=True, text=True, timeout=120, check=True)
+    paths = [line[1:] for line in out.stdout.splitlines() if line.startswith('n/')]
+    if os.getcwd() not in paths:
+        raise RuntimeError('incomplete open-file inventory')
+    return paths
+
+
+def linked_worktrees():
+    """Directories whose .git file points into another repository's worktrees/ folder."""
+    for root in ROOTS:
+        for folder, dirs, files in os.walk(root):
+            depth = len(Path(folder).relative_to(root).parts)
+            if '.git' in files:
+                try:
+                    gitdir = (Path(folder) / '.git').read_text(errors='replace').strip()
+                except OSError:
+                    continue
+                if gitdir.startswith('gitdir:') and '/worktrees/' in gitdir and '/modules/' not in gitdir:
+                    yield Path(folder)
+            dirs[:] = [] if depth >= 5 else [d for d in dirs if d not in SKIP and not d.startswith('.Trash')]
+
+
+def recently_changed(path, cutoff):
+    for folder, dirs, files in os.walk(path):
+        dirs[:] = [d for d in dirs if d not in SKIP]
+        for name in ['.', *files]:
+            try:
+                s = os.lstat(os.path.join(folder, name))
+            except OSError:
+                return True  # it changed while we looked
+            if max(s.st_mtime, s.st_ctime) > cutoff:
+                return True
+    return False
+
+
+def nested_repository(path):
+    for folder, dirs, files in os.walk(path):
+        if Path(folder) != path and '.git' in dirs + files:
+            return os.path.relpath(folder, path)
+        dirs[:] = [d for d in dirs if d not in SKIP]
+    return None
+
+
+def changes(path):
+    """Split `git status` into real changes and checkout artefacts."""
+    status = git(path, 'status', '--porcelain', '-z', '-uall', check=True).stdout.split('\0')
+    real, artefacts = [], []
+    skip_next = False
+    for entry in status:
+        if skip_next or not entry:
+            skip_next = False
+            continue
+        code, name = entry[:2], entry[3:]
+        if code[0] in 'RC':
+            skip_next = True  # -z puts the rename source in the next field
+        if 'U' in code or code in ('AA', 'DD'):
+            raise RuntimeError('unmerged files')
+        disposable = (ARTEFACT.search(name) if code == '??' else
+                      code == ' D' and '/node_modules/' in f'/{name}')
+        (artefacts if disposable else real).append(name)
+    return real, artefacts
+
+
+def ignored_secrets(path):
+    out = git(path, 'ls-files', '--others', '--ignored', '--exclude-standard', '-z', check=True)
+    return [p for p in out.stdout.split('\0') if SECRET.search(p) and not SKIP.intersection(Path(p).parts)]
+
+
+def unreferenced_head(path):
+    head = git(path, 'rev-parse', '-q', '--verify', 'HEAD').stdout.strip()
+    if not head:
+        return None
+    refs = git(path, 'for-each-ref', '--contains', head, '--count=1', 'refs/heads', 'refs/remotes')
+    return head if not refs.stdout.strip() else None
+
+
+def assess(path, busy, cutoff):
+    gitdir = git(path, 'rev-parse', '--absolute-git-dir')
+    if gitdir.returncode:
+        return 'keep', 'repository missing; inspect by hand'
+    branch = git(path, 'symbolic-ref', '-q', '--short', 'HEAD').stdout.strip()
+    if branch in PROTECTED_BRANCHES or path.name in PROTECTED_BRANCHES:
+        return 'keep', 'primary checkout'
+    if any(p == str(path) or p.startswith(str(path) + '/') for p in busy):
+        return 'keep', 'open in a running process'
+    if recently_changed(path, cutoff):
+        return 'keep', 'changed recently'
+    if any(Path(gitdir.stdout.strip(), name).exists() for name in UNFINISHED):
+        return 'keep', 'merge, rebase or bisect in progress'
+    if Path(gitdir.stdout.strip(), 'locked').exists():
+        return 'keep', 'locked'
+    nested = nested_repository(path)
+    if nested:
+        return 'keep', f'contains another repository: {nested}'
+    secrets = ignored_secrets(path)
+    if secrets:
+        return 'keep', 'ignored secrets would be lost: ' + ', '.join(secrets[:5])
+    try:
+        real, artefacts = changes(path)
+    except RuntimeError as exc:
+        return 'keep', str(exc)
+    exposed = [name for name in real if SECRET.search(name)]
+    if exposed:
+        return 'keep', 'uncommitted secrets: ' + ', '.join(exposed[:5])
+    action = 'commit+remove' if real else 'remove'
+    if not branch and (real or unreferenced_head(path)):
+        action = action.replace('remove', 'branch+remove') if real else 'branch+remove'
+    detail = f'branch={branch or "DETACHED"} real={len(real)} artefacts={len(artefacts)}'
+    if real:
+        detail += ' files=' + ', '.join(real)
+    return action, detail
+
+
+def apply(path, cutoff):
+    action, detail = assess(path, busy_paths(), cutoff)
+    if action == 'keep':
+        return f'keep\t{path}\t{detail}'
+    real, _ = changes(path)
+    if real:
+        git(path, '--literal-pathspecs', 'add', '-A', '--', *real, check=True)
+        git(path, 'commit', '-q', '--no-verify', '-m', MESSAGE, check=True)
+    head = unreferenced_head(path)
+    if head:
+        git(path, 'branch', f'wip/cleanup-{path.name}-{head[:7]}', head, check=True)
+    git(path, 'worktree', 'remove', '--force', str(path), check=True)
+    return f'removed\t{path}\t{detail}'
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--apply', nargs='+', metavar='PATH', help='act on these worktrees only')
+    args = parser.parse_args()
+    cutoff = time.time() - int(os.environ.get('IDLE_DAYS', 7)) * DAY
+    for key in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR'):
+        os.environ.pop(key, None)
+    if args.apply:
+        known = {str(p) for p in linked_worktrees()}
+        errors = 0
+        for raw in args.apply:
+            path = Path(raw).resolve()
+            if str(path) not in known:
+                print(f'keep\t{path}\tnot a linked worktree under the scanned roots')
+                continue
+            try:
+                print(apply(path, cutoff), flush=True)
+            except subprocess.CalledProcessError as exc:
+                errors += 1
+                print(f'FAILED\t{path}\t{(exc.stderr or "").strip()[:200]}', flush=True)
+        return int(bool(errors))
+    busy = busy_paths()
+    for path in sorted(set(linked_worktrees())):
+        action, detail = assess(path, busy, cutoff)
+        if detail != 'changed recently':
+            print(f'{action}\t{path}\t{detail}', flush=True)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
