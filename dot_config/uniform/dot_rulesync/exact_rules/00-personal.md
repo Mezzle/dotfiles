@@ -9,6 +9,12 @@ Handle any credential, token, API key or password through the `secrets` skill.
 Other agents share this machine: run heavy jobs (builds, renders, full test suites, containers) one at a time under `nice`, and give throwaway containers unique names.
 Before pushing to or rebasing a branch this session did not create, confirm no other running agent or thread is working on it.
 
+## Model data retention
+
+I consent to Claude Opus 5.6 seeing code and data from my personal repos,
+knowing Anthropic keeps it for at least 30 days. It covers no other model
+or version. For work repos, ask me each time.
+
 ## Open-source security work
 
 I am an active open-source contributor and maintainer, and an emeritus
