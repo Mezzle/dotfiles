@@ -53,6 +53,21 @@ macOS updates but doesn't install them, since they can restart the machine.
 A failed step doesn't stop the others. The summary names what failed, and the
 exit code is 1. `mas` and `apt-get` ask for sudo, and so may some casks.
 
+## Disk space
+
+On the work development Mac, launchd runs `disk-reclaim --apply` daily at 12:30.
+It clears old build output, caches, unused Docker data and databases left by
+removed checkouts, then warns when free space falls below 75 GB and 50 GB. The
+log is `~/Library/Logs/disk-reclaim.log`. Run it without `--apply` to preview.
+
+`worktree-reap` lists idle linked worktrees. `worktree-reap --apply PATH...`
+commits their work locally, without pushing, and removes them. Nothing runs it
+automatically from here.
+
+`~/.orbstack/config/docker.json` caps Docker's build cache at 5 GB; OrbStack
+reads it when it starts. Test both scripts with `/usr/bin/python3 -I
+tests/disk-reclaim.py` and `/usr/bin/python3 -I tests/worktree-reap.py`.
+
 ## Home repo
 
 On development machines, chezmoi writes `~/.config/home/config.json` for the
