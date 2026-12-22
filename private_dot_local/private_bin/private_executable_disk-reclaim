@@ -4,8 +4,8 @@
 IDLE_DAYS (14) governs idle checkouts and unreferenced project stores.
 CACHE_DAYS (14) covers npx and Turbo. ANDROID_DAYS (30) covers native output.
 DOCKER_UNTIL (168h) is passed to the Docker image and builder prune commands.
-Unattached Docker volumes go when their compose project was a checkout on an
-earlier run and is not one now, or when anonymous and older than IDLE_DAYS.
+Unattached Docker volumes go when an earlier run saw that same volume beside its
+checkout and the checkout has gone, or when anonymous and older than IDLE_DAYS.
 Sundays also delete simulators whose runtime is no longer installed.
 """
 import argparse
@@ -405,33 +405,39 @@ class Reclaim:
         if not self.inventory_ok or not self.dev_seen:
             log('skip Docker volumes: incomplete checkout scan')
             return
-        state = STATE / 'checkouts.json'
+        state = STATE / 'volumes.json'
         try:
-            seen = set(json.loads(state.read_text())) if state.is_file() and not state.is_symlink() else set()
+            known = dict(json.loads(state.read_text())) if state.is_file() and not state.is_symlink() else {}
         except (ValueError, TypeError) as exc:
             raise RuntimeError(f'unreadable {state}') from exc
-        listing = subprocess.run(docker + ['volume', 'ls', '-q', '--filter', 'dangling=true'],
-                                 capture_output=True, text=True, timeout=60, check=True)
-        names = listing.stdout.split()
-        if names:
-            details = subprocess.run(docker + ['volume', 'inspect', '--format',
-                                     '{{.Name}}\t{{index .Labels "com.docker.compose.project"}}\t{{.CreatedAt}}',
-                                     *names], capture_output=True, text=True, timeout=60, check=True)
-            for line in details.stdout.splitlines():
-                name, project, created = (line.split('\t') + ['', ''])[:3]
-                if project:
-                    orphan = project in seen and project not in self.checkouts
-                else:
-                    try:
-                        made = dt.datetime.fromisoformat(created.replace('Z', '+00:00')).timestamp()
-                    except ValueError:
-                        continue
-                    orphan = ANONYMOUS.fullmatch(name) and made < self.now - self.idle * DAY
-                if orphan:
-                    self.tool(docker + ['volume', 'rm', name])
-                    self.count += 1
+
+        def ask(*args):
+            return subprocess.run(docker + ['volume', *args], capture_output=True, text=True,
+                                  timeout=60, check=True).stdout
+        names = ask('ls', '-q').split()
+        unattached = set(ask('ls', '-q', '--filter', 'dangling=true').split())
+        details = ask('inspect', '--format', '{{.Name}}\t{{index .Labels "com.docker.compose.project"}}'
+                      '\t{{.CreatedAt}}', *names) if names else ''
+        owned = {}
+        for line in details.splitlines():
+            name, project, created = (line.split('\t') + ['', ''])[:3]
+            if project:
+                live = project in self.checkouts
+                # A label can be reused, so trust only a volume seen beside its checkout.
+                if live or known.get(name) == created:
+                    owned[name] = created
+                orphan = name in owned and not live
+            else:
+                try:
+                    made = dt.datetime.fromisoformat(created.replace('Z', '+00:00')).timestamp()
+                except ValueError:
+                    continue
+                orphan = ANONYMOUS.fullmatch(name) and made < self.now - self.idle * DAY
+            if orphan and name in unattached:
+                self.tool(docker + ['volume', 'rm', name])
+                self.count += 1
         if self.apply:
-            write_state('checkouts.json', sorted(seen | self.checkouts))
+            write_state('volumes.json', owned)
 
     def run(self):
         self.busy = active_paths()

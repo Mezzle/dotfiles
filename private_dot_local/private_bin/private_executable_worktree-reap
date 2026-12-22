@@ -3,7 +3,7 @@
 
 Preview (default) prints one line per idle worktree:
   <action>\t<path>\t<detail>
-Actions: remove, commit+remove, branch+remove, keep (with the reason).
+Actions: keep (with the reason), or remove with any of commit+ and branch+ first.
 
 --apply PATH... acts only on the paths given, after re-checking each one:
 real uncommitted changes are committed locally (never pushed), a detached HEAD
@@ -124,7 +124,7 @@ def assess(path, busy, cutoff):
     gitdir = git(path, 'rev-parse', '--absolute-git-dir')
     if gitdir.returncode:
         return 'keep', 'repository missing; inspect by hand'
-    branch =git(path, 'symbolic-ref', '-q', '--short', 'HEAD').stdout.strip()
+    branch = git(path, 'symbolic-ref', '-q', '--short', 'HEAD').stdout.strip()
     if branch in PROTECTED_BRANCHES or path.name in PROTECTED_BRANCHES:
         return 'keep', 'primary checkout'
     if any(p == str(path) or p.startswith(str(path) + '/') for p in busy):
@@ -133,6 +133,8 @@ def assess(path, busy, cutoff):
         return 'keep', 'changed recently'
     if any(Path(gitdir.stdout.strip(), name).exists() for name in UNFINISHED):
         return 'keep', 'merge, rebase or bisect in progress'
+    if Path(gitdir.stdout.strip(), 'locked').exists():
+        return 'keep', 'locked'
     nested = nested_repository(path)
     if nested:
         return 'keep', f'contains another repository: {nested}'
@@ -171,7 +173,8 @@ def apply(path, cutoff):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--apply', nargs='+', metavar='PATH', help='act on these worktrees only')
     args = parser.parse_args()
     cutoff = time.time() - int(os.environ.get('IDLE_DAYS', 7)) * DAY

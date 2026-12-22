@@ -172,9 +172,19 @@ class ReapTests(unittest.TestCase):
         self.assertFalse((self.base / 'ran').exists())
 
     def test_failed_open_file_inventory_stops_the_run(self):
-        with patch.object(r.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1, '', 'denied')):
+        partial = subprocess.CompletedProcess([], 0, 'n/elsewhere\n', '')
+        with patch.object(r.subprocess, 'run', return_value=partial) as run:
             with self.assertRaises(RuntimeError):
                 real_busy_paths()
+        self.assertTrue(run.call_args.kwargs['check'])
+
+    def test_locked_worktree_is_kept_uncommitted(self):
+        wt = self.worktree('locked', '-b', 'feat/locked')
+        (wt / 'a.txt').write_text('changed')
+        git(self.repo, 'worktree', 'lock', str(wt))
+        self.assertEqual(self.preview(), {'locked': 'keep'})
+        self.reap(wt)
+        self.assertEqual(git(self.repo, 'rev-parse', 'feat/locked'), git(self.repo, 'rev-parse', 'main'))
 
     def test_detached_unreferenced_head_gets_a_branch(self):
         wt = self.worktree('loose', '--detach')

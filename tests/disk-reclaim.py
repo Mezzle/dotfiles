@@ -117,6 +117,7 @@ class ReclaimTests(unittest.TestCase):
         self.assertEqual(self.calls.read_text().splitlines(), [
             'docker --host unix:///tmp/mock.sock info',
             'docker --host unix:///tmp/mock.sock system df',
+            'docker --host unix:///tmp/mock.sock volume ls -q',
             'docker --host unix:///tmp/mock.sock volume ls -q --filter dangling=true',
             'mise prune --dry-run'])
         self.assertFalse(self.state.exists())
@@ -324,9 +325,8 @@ class ReclaimTests(unittest.TestCase):
         self.assertEqual(self.removed_volumes(), [])
         self.run_job()
         self.assertEqual(self.removed_volumes(), ['a' * 64])
-        seen = json.loads((self.state / 'checkouts.json').read_text())
-        self.assertIn('gone', seen)
-        self.assertIn('projectwithspaces', seen)
+        self.assertEqual(json.loads((self.state / 'volumes.json').read_text()),
+                         {'gone_db': new, 'projectwithspaces_db': old})
         shutil.rmtree(self.dev / 'gone')
         self.calls.unlink()
         self.run_job(False)
@@ -335,9 +335,20 @@ class ReclaimTests(unittest.TestCase):
         self.run_job()
         self.assertEqual(sorted(self.removed_volumes()), sorted(['gone_db', 'a' * 64]))
 
+    def test_volume_never_seen_with_its_checkout_is_kept(self):
+        # Same project label as a removed checkout, but another or a recreated volume.
+        self.repo('gone')
+        self.docker_volumes([('gone_db', 'gone', '2026-01-01T00:00:00Z')])
+        self.run_job()
+        shutil.rmtree(self.dev / 'gone')
+        self.docker_volumes([('gone_db', 'gone', '2026-02-02T00:00:00Z'),
+                             ('foreign_db', 'gone', '2026-01-01T00:00:00Z')])
+        self.run_job()
+        self.assertEqual(self.removed_volumes(), [])
+
     def test_incomplete_scan_keeps_volumes(self):
         self.docker_volumes([('gone_db', 'gone', '2026-01-01T00:00:00Z')])
-        write(self.state / 'checkouts.json', '["gone"]')
+        write(self.state / 'volumes.json', '{"gone_db": "2026-01-01T00:00:00Z"}')
         with patch.object(r, 'protected_store_paths', return_value=None):
             self.run_job()
         self.assertEqual(self.removed_volumes(), [])
@@ -345,7 +356,7 @@ class ReclaimTests(unittest.TestCase):
 
     def test_missing_development_volume_keeps_volumes(self):
         self.docker_volumes([('gone_db', 'gone', '2026-01-01T00:00:00Z')])
-        write(self.state / 'checkouts.json', '["gone"]')
+        write(self.state / 'volumes.json', '{"gone_db": "2026-01-01T00:00:00Z"}')
         shutil.rmtree(self.dev)
         for mounted_empty in (False, True):
             if mounted_empty:
