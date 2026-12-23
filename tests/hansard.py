@@ -194,9 +194,13 @@ esac''',
         chezmoi('apply', '--force', '--exclude', 'scripts', str(home / 'Library/LaunchAgents'), **route)
         out = hook(hooks[0], ok=False, **route)
         assert 'chezmoi apply ~/.claude ~/.claude_clean\n' in out, out
-        (home / '.claude_personal').mkdir()
+        assert not (home / f'Library/LaunchAgents/{PROXY}.plist').exists()
+        assert not (base / f'{PROXY}.loaded').exists()
+        (home / '.claude_personal').mkdir(mode=0o700)
+        chezmoi('apply', '--force', '--exclude', 'scripts', str(home / 'Library/LaunchAgents'), **route)
         assert '~/.claude_clean ~/.claude_personal\n' in hook(hooks[0], ok=False, **route)
         assert settings('.claude_personal', **route) == {'cleanupPeriodDays': 3650}
+        assert (home / '.claude_personal').stat().st_mode & 0o777 == 0o700
 
         # The local config keeps the flags when it is generated again.
         init = (ROOT / '.chezmoi.yaml.tmpl').read_text()
