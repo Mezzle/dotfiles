@@ -1,0 +1,12 @@
+{{- /* Sends Claude Code through hansard, but only if the proxy answers right now: every session fails without it. */ -}}
+{{- if (includeTemplate "hansard-flags.json" . | fromJson).route -}}
+{{-   $url := printf "http://127.0.0.1:%v" .hansard.port -}}
+{{-   if output "sh" "-c" (printf "curl -s --max-time 2 --noproxy '*' %s/ || true" $url) | contains "hansard: unknown route" }}
+  "env": {
+    "ANTHROPIC_BASE_URL": "{{ $url }}/anthropic",
+    "CLAUDE_CODE_GATEWAY_HINT_HEADERS": "1"
+  },
+{{-   else -}}
+{{-     warnf "hansardRoute is on, but nothing answers as hansard at %s: Claude Code is not routed through it" $url -}}
+{{-   end -}}
+{{- end -}}

@@ -27,6 +27,12 @@ yt-dlp = "latest"
 "npm:@opencode/cli" = { version = "latest", allow_builds = ["@opencode/cli"] }
 # Antigravity's CLI isn't on npm; Mise's registry fetches Google's release (`agy`).
 antigravity-cli = "latest"
+{{- if (includeTemplate "hansard-flags.json" . | fromJson).proxy }}
+# The session archive's proxy and collector. hansard refuses any other
+# betterleaks version. Its repo is private; hook 02 gives mise a token.
+"github:Mezzle/hansard" = "{{ .hansard.version }}"
+"github:betterleaks/betterleaks" = "{{ .hansard.betterleaksVersion }}"
+{{- end }}
 
 [env]
 # Mise owns agy's version, as Homebrew's cask does with the same switch.

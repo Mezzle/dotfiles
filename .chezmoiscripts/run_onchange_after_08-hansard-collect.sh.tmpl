@@ -1,0 +1,14 @@
+{{- $hansard := includeTemplate "hansard-flags.json" . | fromJson -}}
+{{- if eq .chezmoi.os "darwin" -}}
+#!/bin/bash
+set -euo pipefail
+
+{{ template "launch-agent.sh" . }}
+{{ if $hansard.collect -}}
+# Reruns when the agent changes:
+# {{ includeTemplate "private_Library/LaunchAgents/uk.co.innox.hansard-collect.plist.tmpl" . | sha256sum }}
+load_agent uk.co.innox.hansard-collect
+{{- else -}}
+unload_agent uk.co.innox.hansard-collect
+{{- end }}
+{{- end }}

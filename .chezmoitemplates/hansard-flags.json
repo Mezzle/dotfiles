@@ -1,0 +1,9 @@
+{{- /* What this machine does with hansard. Never anything on work machines; route and collect need the proxy flag. */ -}}
+{{- $here := and .devMachine (not .work) (eq .chezmoi.os "darwin") -}}
+{{- $proxy := and $here (index . "hansardProxy" | default false) -}}
+{
+  "here": {{ $here }},
+  "proxy": {{ $proxy }},
+  "route": {{ and $proxy (index . "hansardRoute" | default false) }},
+  "collect": {{ and $proxy (index . "hansardCollect" | default false) }}
+}

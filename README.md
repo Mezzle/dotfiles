@@ -79,6 +79,44 @@ chezmoi config's `data` mapping:
 homeRunner: true # default: false
 ```
 
+## Session archive
+
+[hansard](https://github.com/Mezzle/hansard) records Claude Code sessions on
+personal development Macs. Work machines get none of it. Everything is off until
+it is turned on in the machine's local chezmoi config's `data` mapping, one flag
+at a time, with a `chezmoi apply` after each:
+
+```yaml
+hansardProxy: true   # installs hansard and betterleaks, runs `hansard proxy`
+hansardRoute: true   # sends Claude Code through the proxy
+hansardCollect: true # runs `hansard collect` at login and every 15 minutes
+hansardCollectOnlyDirs: ["~/some/dir"] # extra config directories to read, never configured
+```
+
+- **Proxy:** harmless by itself. `Mezzle/hansard` is private, so hook 02 lends
+  mise the `gh` login of `Mezzle`. `brewup` can warn that it could not check
+  hansard for updates; the version is pinned in `.chezmoidata/hansard.json`.
+- **Route:** every Claude Code session fails while it is routed and the proxy is
+  down. So chezmoi asks the proxy for an answer each time it writes the settings,
+  and leaves the route out, with a warning, if there is none. With both flags
+  turned on at once, the first apply starts the proxy and the second routes.
+  Claude Code turns Remote Control off while it is routed.
+- **Collect:** ships sessions to `pancake`. Before turning it on, do
+  [hansard#24](https://github.com/Mezzle/hansard/issues/24), and check that
+  `~/dev/home/scripts/archive-policy.ts` prints a policy.
+
+To turn one off, set it to `false` and apply. Turn `hansardRoute` off before
+`hansardProxy`, and restart the Claude Code sessions that were open in between:
+they may keep the old address until then. If the proxy is broken,
+`chezmoi apply ~/.claude` alone takes the route out; name `~/.claude_clean` and
+`~/.claude_personal` too where they exist. Captures and
+the ledger stay. The logs are `~/Library/Logs/hansard-*.log`.
+
+A new Claude config directory needs its own `settings.json` here, using
+`hansard-env.json`, and a place in `otherConfigDirs` in `.chezmoidata/hansard.json`.
+Allow false positives from betterleaks in `dot_config/hansard/betterleaks.toml`.
+Test with `python3 tests/hansard.py`.
+
 ## 1Password
 
 1Password and its CLI are installed through the Brewfile. Enable desktop app

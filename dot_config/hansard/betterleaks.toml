@@ -1,0 +1,20 @@
+# Rules for `hansard collect`, on top of the built-in ones. hansard refuses to run
+# without useDefault. Allow a false positive that holds a session back here.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "url-token"
+description = "Token as the user in a URL, with no password"
+regex = '''(?i)\b[a-z][a-z0-9+.-]*://([a-z0-9._~%+=-]{16,})@[a-z0-9\[]'''
+secretGroup = 1
+entropy = 3.0
+keywords = ["://"]
+
+[[rules]]
+id = "bearer-token"
+description = "Token after Bearer"
+regex = '''(?i)\bbearer\s+([a-z0-9._~+/-]{16,}=*)'''
+secretGroup = 1
+entropy = 3.0
+keywords = ["bearer"]

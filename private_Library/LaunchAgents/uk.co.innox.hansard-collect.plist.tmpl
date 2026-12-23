@@ -1,0 +1,26 @@
+{{- /* Empty when off, which makes chezmoi delete it. */ -}}
+{{- if (includeTemplate "hansard-flags.json" . | fromJson).collect -}}
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>uk.co.innox.hansard-collect</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{{ .chezmoi.homeDir }}/.local/share/mise/installs/github-mezzle-hansard/{{ .hansard.version }}/hansard</string>
+    <string>collect</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <!-- Mise's shims for the policy command's node, Homebrew or Apple for git. -->
+    <key>PATH</key><string>{{ .chezmoi.homeDir }}/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>StartInterval</key><integer>900</integer>
+  <key>LowPriorityIO</key><true/>
+  <key>Nice</key><integer>10</integer>
+  <key>StandardOutPath</key><string>{{ .chezmoi.homeDir }}/Library/Logs/hansard-collect.log</string>
+  <key>StandardErrorPath</key><string>{{ .chezmoi.homeDir }}/Library/Logs/hansard-collect.log</string>
+</dict>
+</plist>
+{{ end -}}
