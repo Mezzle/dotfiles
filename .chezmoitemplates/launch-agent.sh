@@ -16,8 +16,3 @@ load_agent() {
   unload_agent "$1"
   launchctl bootstrap "$domain" "$HOME/Library/LaunchAgents/$1.plist"
 }
-
-remove_agent() {
-  unload_agent "$1"
-  rm -f "$HOME/Library/LaunchAgents/$1.plist"
-}

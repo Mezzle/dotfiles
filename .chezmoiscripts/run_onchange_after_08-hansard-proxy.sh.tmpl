@@ -18,7 +18,7 @@ for _ in $(seq 30); do
 done
 # chezmoi only remembers hooks that succeed, so turning the flag off now would not
 # rerun this one.
-remove_agent uk.co.innox.hansard-proxy
+unload_agent uk.co.innox.hansard-proxy
 # shellcheck disable=SC2088 # to print, not to expand
 dirs="~/.claude"
 for dir in{{ range .hansard.otherConfigDirs }} {{ . }}{{ end }}; do
@@ -28,6 +28,6 @@ echo "hansard proxy does not answer, so it is off again; see ~/Library/Logs/hans
 echo "If Claude Code was routed through it, run this now to undo that: chezmoi apply $dirs" >&2
 exit 1
 {{- else -}}
-remove_agent uk.co.innox.hansard-proxy
+unload_agent uk.co.innox.hansard-proxy
 {{- end }}
 {{- end }}

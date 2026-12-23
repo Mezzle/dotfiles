@@ -1,3 +1,5 @@
+{{- /* Empty when off, which makes chezmoi delete it. */ -}}
+{{- if (includeTemplate "hansard-flags.json" . | fromJson).collect -}}
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -21,3 +23,4 @@
   <key>StandardErrorPath</key><string>{{ .chezmoi.homeDir }}/Library/Logs/hansard-collect.log</string>
 </dict>
 </plist>
+{{ end -}}

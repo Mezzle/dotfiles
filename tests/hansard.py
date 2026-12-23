@@ -92,12 +92,16 @@ esac''',
         def managed(**data):
             return set(chezmoi('managed', '--exclude', 'externals,scripts', **data).splitlines())
 
+        def plists(**data):
+            """Apply the agents without --force, so a question from chezmoi fails."""
+            chezmoi('apply', '--exclude', 'scripts', str(home / 'Library/LaunchAgents'), **data)
+            return {f.stem for f in (home / 'Library/LaunchAgents').glob('*hansard*')}
+
         def settings(name='.claude', **data):
             chezmoi('apply', '--force', '--exclude', 'scripts', str(home / name / 'settings.json'), **data)
             return json.loads((home / name / 'settings.json').read_text())
 
-        hansard_files = {'.config/hansard', '.config/hansard/betterleaks.toml', '.config/hansard/config.json',
-                         f'Library/LaunchAgents/{PROXY}.plist'}
+        hansard_files = {'.config/hansard', '.config/hansard/betterleaks.toml', '.config/hansard/config.json'}
         hooks = ['run_onchange_after_08-hansard-proxy.sh.tmpl', 'run_onchange_after_08-hansard-collect.sh.tmpl']
         mise_hook = 'run_onchange_after_02-install-mise.sh.tmpl'
         every = dict(hansardProxy=True, hansardRoute=True, hansardCollect=True)
@@ -109,14 +113,14 @@ esac''',
         # even with a proxy answering.
         for off in [{'work': True}, {'devMachine': False}]:
             data = every | off
-            assert not [f for f in managed(**data) if 'hansard' in f or 'claude_' in f], off
+            assert not [f for f in managed(**data) if '.config/hansard' in f or 'claude_' in f], off
+            plists(**every)
+            assert not plists(**data), off
             # A machine that stops qualifying stops what it was running.
             for name, agent in zip(hooks, [PROXY, COLLECT]):
-                loaded, plist = base / f'{agent}.loaded', home / f'Library/LaunchAgents/{agent}.plist'
-                loaded.touch()
-                plist.touch()
+                (base / f'{agent}.loaded').touch()
                 assert 'bootstrap' not in hook(name, **data)
-                assert not loaded.exists() and not plist.exists(), (off, name)
+                assert not (base / f'{agent}.loaded').exists(), (off, name)
             for source in ['private_dot_claude/settings.json.tmpl', 'dot_config/mise/config.toml.tmpl',
                            f'.chezmoiscripts/{mise_hook}']:
                 text = (ROOT / source).read_text()
@@ -126,7 +130,7 @@ esac''',
 
         # Off by default, and route and collect do nothing without the proxy flag.
         for data in [{}, every | {'hansardProxy': False}]:
-            assert not [f for f in managed(**data) if 'hansard' in f.lower()], data
+            assert not [f for f in managed(**data) if '.config/hansard' in f] and not plists(**data), data
             assert 'env' not in settings(**data) and 'env' not in settings('.claude_clean', **data)
             assert 'bootstrap' not in hook(hooks[0], **data) + hook(hooks[1], **data)
             assert 'no token' in hook(mise_hook, **data)
@@ -134,7 +138,7 @@ esac''',
         # The proxy alone: installed, configured, started; no route and no timer.
         on = {'hansardProxy': True}
         files = managed(**on)
-        assert hansard_files <= files and f'Library/LaunchAgents/{COLLECT}.plist' not in files
+        assert hansard_files <= files and plists(**on) == {PROXY}
         assert 'env' not in settings(**on)
         assert 'mise install invented-token' in hook(mise_hook, **on)
         tools = tomllib.loads(chezmoi('execute-template', **on,
@@ -180,11 +184,11 @@ esac''',
 
         # Off again: the timer goes, then the route, then the proxy.
         hook(hooks[1], **route)
-        assert not (home / f'Library/LaunchAgents/{COLLECT}.plist').exists()
+        assert plists(**route) == {PROXY}
         assert (base / f'{PROXY}.loaded').exists() and not (base / f'{COLLECT}.loaded').exists()
         assert 'env' not in settings(**on) and 'env' not in settings('.claude_clean', **on)
         hook(hooks[0])
-        assert not (home / f'Library/LaunchAgents/{PROXY}.plist').exists()
+        assert not plists()
         assert not (base / f'{PROXY}.loaded').exists()
 
         # A proxy that is down: no route, and its hook fails and says what to do.
@@ -194,10 +198,8 @@ esac''',
         chezmoi('apply', '--force', '--exclude', 'scripts', str(home / 'Library/LaunchAgents'), **route)
         out = hook(hooks[0], ok=False, **route)
         assert 'chezmoi apply ~/.claude ~/.claude_clean\n' in out, out
-        assert not (home / f'Library/LaunchAgents/{PROXY}.plist').exists()
         assert not (base / f'{PROXY}.loaded').exists()
         (home / '.claude_personal').mkdir(mode=0o700)
-        chezmoi('apply', '--force', '--exclude', 'scripts', str(home / 'Library/LaunchAgents'), **route)
         assert '~/.claude_clean ~/.claude_personal\n' in hook(hooks[0], ok=False, **route)
         assert settings('.claude_personal', **route) == {'cleanupPeriodDays': 3650}
         assert (home / '.claude_personal').stat().st_mode & 0o777 == 0o700

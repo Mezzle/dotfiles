@@ -9,6 +9,6 @@ set -euo pipefail
 # {{ includeTemplate "private_Library/LaunchAgents/uk.co.innox.hansard-collect.plist.tmpl" . | sha256sum }}
 load_agent uk.co.innox.hansard-collect
 {{- else -}}
-remove_agent uk.co.innox.hansard-collect
+unload_agent uk.co.innox.hansard-collect
 {{- end }}
 {{- end }}

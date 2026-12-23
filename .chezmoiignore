@@ -53,10 +53,6 @@ Library/LaunchAgents/uk.co.innox.disk-reclaim.plist
 {{ if not $hansard.proxy -}}
 .config/hansard
 .config/hansard/**
-Library/LaunchAgents/uk.co.innox.hansard-proxy.plist
-{{ end -}}
-{{ if not $hansard.collect -}}
-Library/LaunchAgents/uk.co.innox.hansard-collect.plist
 {{ end -}}
 {{ range .hansard.otherConfigDirs -}}
 {{ if not (and $hansard.here (stat (joinPath $.chezmoi.homeDir .))) -}}
