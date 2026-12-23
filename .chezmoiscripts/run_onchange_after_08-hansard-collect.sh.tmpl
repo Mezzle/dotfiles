@@ -1,5 +1,5 @@
 {{- $hansard := includeTemplate "hansard-flags.json" . | fromJson -}}
-{{- if $hansard.here -}}
+{{- if eq .chezmoi.os "darwin" -}}
 #!/bin/bash
 set -euo pipefail
 

@@ -1,6 +1,8 @@
 {{- $dirs := list "~/.claude" -}}
-{{- if stat (joinPath .chezmoi.homeDir ".claude_clean") -}}
-{{-   $dirs = append $dirs "~/.claude_clean" -}}
+{{- range .hansard.otherConfigDirs -}}
+{{-   if stat (joinPath $.chezmoi.homeDir .) -}}
+{{-     $dirs = append $dirs (printf "~/%s" .) -}}
+{{-   end -}}
 {{- end -}}
 {{- $dirs = concat $dirs (index . "hansardCollectOnlyDirs" | default list) -}}
 {

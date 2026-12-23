@@ -67,7 +67,7 @@ esac''',
         env = {k: v for k, v in os.environ.items() if k != 'MISE_GITHUB_TOKEN'}
         env |= {'HOME': str(home), 'PATH': f'{stubs}{os.pathsep}{os.environ["PATH"]}'}
         config = base / 'chezmoi.toml'
-        config.write_text('')
+        config.write_text('[data]\n')
         with socket.socket() as s:
             s.bind(('127.0.0.1', 0))
             port = s.getsockname()[1]
@@ -109,9 +109,14 @@ esac''',
         # even with a proxy answering.
         for off in [{'work': True}, {'devMachine': False}]:
             data = every | off
-            assert not [f for f in managed(**data) if 'hansard' in f or 'claude_clean' in f], off
-            for name in hooks:
-                assert hook(name, **data) is None, (off, name)
+            assert not [f for f in managed(**data) if 'hansard' in f or 'claude_' in f], off
+            # A machine that stops qualifying stops what it was running.
+            for name, agent in zip(hooks, [PROXY, COLLECT]):
+                loaded, plist = base / f'{agent}.loaded', home / f'Library/LaunchAgents/{agent}.plist'
+                loaded.touch()
+                plist.touch()
+                assert 'bootstrap' not in hook(name, **data)
+                assert not loaded.exists() and not plist.exists(), (off, name)
             for source in ['private_dot_claude/settings.json.tmpl', 'dot_config/mise/config.toml.tmpl',
                            f'.chezmoiscripts/{mise_hook}']:
                 text = (ROOT / source).read_text()
@@ -187,7 +192,11 @@ esac''',
         server.server_close()
         assert 'env' not in settings(**route)
         chezmoi('apply', '--force', '--exclude', 'scripts', str(home / 'Library/LaunchAgents'), **route)
-        assert 'does not answer' in hook(hooks[0], ok=False, **route)
+        out = hook(hooks[0], ok=False, **route)
+        assert 'chezmoi apply ~/.claude ~/.claude_clean\n' in out, out
+        (home / '.claude_personal').mkdir()
+        assert '~/.claude_clean ~/.claude_personal\n' in hook(hooks[0], ok=False, **route)
+        assert settings('.claude_personal', **route) == {'cleanupPeriodDays': 3650}
 
         # The local config keeps the flags when it is generated again.
         init = (ROOT / '.chezmoi.yaml.tmpl').read_text()

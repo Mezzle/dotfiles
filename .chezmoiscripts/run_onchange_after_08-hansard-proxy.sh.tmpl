@@ -1,5 +1,5 @@
 {{- $hansard := includeTemplate "hansard-flags.json" . | fromJson -}}
-{{- if $hansard.here -}}
+{{- if eq .chezmoi.os "darwin" -}}
 #!/bin/bash
 set -euo pipefail
 
@@ -17,7 +17,7 @@ for _ in $(seq 30); do
   sleep 0.5
 done
 echo "hansard proxy does not answer; see ~/Library/Logs/hansard-proxy.log." >&2
-echo "If Claude Code was routed through it, run this now to undo that: chezmoi apply ~/.claude ~/.claude_clean" >&2
+echo "If Claude Code was routed through it, run this now to undo that: chezmoi apply ~/.claude{{ range .hansard.otherConfigDirs }}{{ if stat (joinPath $.chezmoi.homeDir .) }} ~/{{ . }}{{ end }}{{ end }}" >&2
 exit 1
 {{- else -}}
 remove_agent uk.co.innox.hansard-proxy

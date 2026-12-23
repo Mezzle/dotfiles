@@ -108,11 +108,12 @@ hansardCollectOnlyDirs: ["~/some/dir"] # extra config directories to read, never
 To turn one off, set it to `false` and apply. Turn `hansardRoute` off before
 `hansardProxy`, and restart the Claude Code sessions that were open in between:
 they may keep the old address until then. If the proxy is broken,
-`chezmoi apply ~/.claude ~/.claude_clean` alone takes the route out. Captures and
+`chezmoi apply ~/.claude` alone takes the route out; name `~/.claude_clean` and
+`~/.claude_personal` too where they exist. Captures and
 the ledger stay. The logs are `~/Library/Logs/hansard-*.log`.
 
 A new Claude config directory needs its own `settings.json` here, using
-`hansard-env.json`, and a place in `dot_config/hansard/config.json.tmpl`.
+`hansard-env.json`, and a place in `otherConfigDirs` in `.chezmoidata/hansard.json`.
 Allow false positives from betterleaks in `dot_config/hansard/betterleaks.toml`.
 Test with `python3 tests/hansard.py`.
 

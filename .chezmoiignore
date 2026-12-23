@@ -58,8 +58,10 @@ Library/LaunchAgents/uk.co.innox.hansard-proxy.plist
 {{ if not $hansard.collect -}}
 Library/LaunchAgents/uk.co.innox.hansard-collect.plist
 {{ end -}}
-{{ if not (and $hansard.here (stat (joinPath .chezmoi.homeDir ".claude_clean"))) -}}
-.claude_clean
-.claude_clean/**
+{{ range .hansard.otherConfigDirs -}}
+{{ if not (and $hansard.here (stat (joinPath $.chezmoi.homeDir .))) -}}
+{{ . }}
+{{ . }}/**
+{{ end -}}
 {{ end }}
 tests/
