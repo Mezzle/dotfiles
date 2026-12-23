@@ -13,5 +13,13 @@ fi
 
 # Both OpenCode packages provide `opencode`; remove V1 before installing V2.
 "${HOME}/.local/bin/mise" uninstall --all npm:opencode-ai
+{{- if (includeTemplate "hansard-flags.json" . | fromJson).proxy }}
+
+# Mezzle/hansard is private and the token in github_tokens.toml may not see it.
+# Installs hansard {{ .hansard.version }} and betterleaks {{ .hansard.betterleaksVersion }}.
+if token="$(gh auth token --hostname github.com --user Mezzle)"; then
+    export MISE_GITHUB_TOKEN="$token"
+fi
+{{- end }}
 "${HOME}/.local/bin/mise" install
 {{- end }}

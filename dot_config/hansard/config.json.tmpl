@@ -1,0 +1,14 @@
+{{- $dirs := list "~/.claude" -}}
+{{- if stat (joinPath .chezmoi.homeDir ".claude_clean") -}}
+{{-   $dirs = append $dirs "~/.claude_clean" -}}
+{{- end -}}
+{{- $dirs = concat $dirs (index . "hansardCollectOnlyDirs" | default list) -}}
+{
+  "archiveURL": "http://pancake:8418",
+  "policyCommand": [{{ joinPath .chezmoi.homeDir "dev/home/scripts/archive-policy.ts" | toJson }}],
+  "claudeConfigDirs": {{ $dirs | toJson }},
+  "betterleaks": {
+    "path": "~/.local/share/mise/installs/github-betterleaks-betterleaks/{{ .hansard.betterleaksVersion }}/betterleaks",
+    "config": "~/.config/hansard/betterleaks.toml"
+  }
+}

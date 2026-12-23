@@ -49,4 +49,17 @@ Library/LaunchAgents/uk.co.innox.disk-reclaim.plist
 .orbstack/**
 {{- end }}
 
+{{ $hansard := includeTemplate "hansard-flags.json" . | fromJson -}}
+{{ if not $hansard.proxy -}}
+.config/hansard
+.config/hansard/**
+Library/LaunchAgents/uk.co.innox.hansard-proxy.plist
+{{ end -}}
+{{ if not $hansard.collect -}}
+Library/LaunchAgents/uk.co.innox.hansard-collect.plist
+{{ end -}}
+{{ if not (and $hansard.here (stat (joinPath .chezmoi.homeDir ".claude_clean"))) -}}
+.claude_clean
+.claude_clean/**
+{{ end }}
 tests/

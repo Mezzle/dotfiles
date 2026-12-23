@@ -74,6 +74,11 @@
 {{-   $miseUpdateCheck = .miseUpdateCheck -}}
 {{- end }}
 
+{{- /* The session archive, turned on in this order; see README.md. */ -}}
+{{- $hansardProxy := index . "hansardProxy" | default false -}}
+{{- $hansardRoute := index . "hansardRoute" | default false -}}
+{{- $hansardCollect := index . "hansardCollect" | default false }}
+
 # chezmoi 2.75.0's HTTP progress meter leaves the terminal in raw mode, so
 # later script output staircases. Off until upstream fixes it.
 progress: false
@@ -90,6 +95,12 @@ data:
   brewUpdateCheck: {{ $brewUpdateCheck }}
   miseUpdateCheck: {{ $miseUpdateCheck }}
   homeRunner: {{ $homeRunner }}
+  hansardProxy: {{ $hansardProxy }}
+  hansardRoute: {{ $hansardRoute }}
+  hansardCollect: {{ $hansardCollect }}
+{{ with (index . "hansardCollectOnlyDirs") }}
+  hansardCollectOnlyDirs: {{ . | toJson }}
+{{ end }}
 {{ with (index . "githubTokenRef") }}
   githubTokenRef: {{ . | quote }}
 {{ end }}
