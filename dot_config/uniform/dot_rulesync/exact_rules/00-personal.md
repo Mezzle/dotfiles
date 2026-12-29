@@ -13,7 +13,7 @@ Before pushing to or rebasing a branch this session did not create, confirm no o
 
 I consent to Claude Opus 5.6 seeing code and data from my personal repos,
 knowing Anthropic keeps it for at least 30 days. It covers no other model
-or version. For work repos, ask me each time.
+or version. This also covers `chemist4u` repos.
 
 ## Open-source security work
 
