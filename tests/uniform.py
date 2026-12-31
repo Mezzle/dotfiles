@@ -82,7 +82,7 @@ def main():
                    'antigravity': '.gemini/GEMINI.md'}
         for name, path in outputs.items():
             text = (home / path).read_text()
-            for phrase in ['Use YAGNI principles.', 'use the `unslop` skill',
+            for phrase in ['Use YAGNI principles.', 'read `~/.agents/skills/unslop/SKILL.md`',
                            'through the `secrets` skill', 'Daybreak Blue', 'npx ctx7@latest library',
                            'one at a time under `nice`', 'no other running agent or thread']:
                 assert phrase in text, (name, phrase)
