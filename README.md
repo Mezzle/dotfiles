@@ -246,8 +246,9 @@ commands are deliberately excluded. Project-derived Claude auto-mode
 environment assumptions are excluded from global settings.
 `cleanupPeriodDays` is 3650 so Claude Code keeps transcripts until the session
 archive (`Mezzle/hansard`) collects them; the default sweep deletes them after 30 days.
-Skills are installed by the manifest in `.chezmoidata/uniform.json`; external
-writing uses `unslop`.
+Skills are installed by the manifest in `.chezmoidata/uniform.json`. Writing for
+other people uses `unslop`. pstack ships it with model invocation turned off, which
+hides it from agents, so the global instructions name the path of its `SKILL.md`.
 
 ### Skill sources and updates
 
